@@ -1,0 +1,88 @@
+import config from 'dermakor-ember/config/environment';
+
+export function assetUrl(relativePath) {
+  const clean = String(relativePath || '').replace(/^\/+/, '');
+  if (!clean) return '';
+  if (/^https?:\/\//i.test(clean) || clean.startsWith('data:')) {
+    return clean;
+  }
+  const base = String(config.rootURL || '/').replace(/\/+$/, '');
+  return `${base}/${clean}`;
+}
+
+export function miniWebpPath(imgPath) {
+  const clean = String(imgPath || '').trim();
+  if (!clean || !/\.webp$/i.test(clean) || /-400\.webp$/i.test(clean)) {
+    return clean;
+  }
+  return clean.replace(/\.webp$/i, '-400.webp');
+}
+
+export function buildWebpSrcset(imgPath) {
+  const clean = String(imgPath || '').trim();
+  if (!clean || !/\.webp$/i.test(clean) || /-400\.webp$/i.test(clean)) {
+    return '';
+  }
+  const mini = assetUrl(miniWebpPath(clean));
+  const full = assetUrl(clean);
+  return `${mini} 400w, ${full} 800w`;
+}
+
+export function formatMoney(amount) {
+  const num = Number(amount);
+  const safe = Number.isFinite(num) ? num : 0;
+  return `$${safe.toFixed(2)}`;
+}
+
+export function isValidLuhn(cardNumber) {
+  const digits = String(cardNumber || '').replace(/\D/g, '');
+  if (digits.length < 13 || digits.length > 19) return false;
+  let sum = 0;
+  let alternate = false;
+  for (let i = digits.length - 1; i >= 0; i -= 1) {
+    let n = Number.parseInt(digits[i], 10);
+    if (alternate) {
+      n *= 2;
+      if (n > 9) n -= 9;
+    }
+    sum += n;
+    alternate = !alternate;
+  }
+  return sum % 10 === 0;
+}
+
+export function isValidExpiry(mmYY) {
+  const match = String(mmYY || '')
+    .trim()
+    .match(/^(\d{2})\s*\/\s*(\d{2})$/);
+  if (!match) return false;
+  const month = Number.parseInt(match[1], 10);
+  const year = 2000 + Number.parseInt(match[2], 10);
+  if (month < 1 || month > 12) return false;
+  const now = new Date();
+  const expDate = new Date(year, month, 0, 23, 59, 59);
+  return expDate.getTime() >= now.getTime();
+}
+
+export function decodeJwtPayload(token) {
+  try {
+    const parts = String(token || '').split('.');
+    if (parts.length !== 3) return null;
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const json = decodeURIComponent(
+      atob(base64)
+        .split('')
+        .map((c) => `%${`00${c.charCodeAt(0).toString(16)}`.slice(-2)}`)
+        .join('')
+    );
+    return JSON.parse(json);
+  } catch {
+    return null;
+  }
+}
+
+export function isJwtExpired(token) {
+  const payload = decodeJwtPayload(token);
+  if (!payload || typeof payload.exp !== 'number') return false;
+  return Date.now() >= payload.exp * 1000;
+}

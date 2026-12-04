@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DERMAKOR - Tienda Oficial Dermocosmética 2026</title>
+    <meta
+      name="description"
+      content="Tienda oficial y catálogo de dermocosmética médica Dermclar y Medical Skin 2026. Arquitectura segura Ember.js conectada a API REST en Vercel."
+    />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://dermakorbackendapi.vercel.app; connect-src 'self' https://dermakorbackendapi.vercel.app; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self';"
+    />
+    <link
+      rel="preconnect"
+      href="https://dermakorbackendapi.vercel.app"
+      crossorigin
+    />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230056B3'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='Arial,sans-serif' font-size='18' font-weight='bold' fill='%23FFFFFF'%3ED%3C/text%3E%3C/svg%3E"
+    />
+    <link
+      rel="preload"
+      as="image"
+      href="images/hero_dermakor.webp"
+      imagesrcset="images/hero_dermakor-480.webp 480w, images/hero_dermakor.webp 960w"
+      imagesizes="(max-width: 768px) 92vw, 520px"
+      fetchpriority="high"
+    />
+
+    {{content-for "head"}}
+
+    <link integrity="" rel="stylesheet" href="/@embroider/virtual/vendor.css" />
+    <link integrity="" rel="stylesheet" href="/@embroider/virtual/app.css" />
+
+    {{content-for "head-footer"}}
+  </head>
+  <body>
+    {{content-for "body"}}
+
+    <script src="/@embroider/virtual/vendor.js"></script>
+    <script type="module" src="/app/boot.js"></script>
+
+    {{content-for "body-footer"}}
+  </body>
+</html>
