@@ -1,4 +1,3 @@
-import '@warp-drive/ember/install';
 import Application from 'dermakor-ember/app';
 import config from 'dermakor-ember/config/environment';
 import * as QUnit from 'qunit';
