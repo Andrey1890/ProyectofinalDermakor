@@ -89,6 +89,10 @@ export default class AuthService extends Service {
     try {
       sessionStorage.removeItem(TOKEN_KEY);
       sessionStorage.removeItem(USER_KEY);
+      sessionStorage.removeItem('dermakor_checkout_cliente');
+      sessionStorage.removeItem('dermakor_ultima_factura');
+      sessionStorage.removeItem('dermakor_cupon');
+      sessionStorage.removeItem('dermakor_envio_sel');
       localStorage.removeItem(TOKEN_KEY);
       localStorage.removeItem(USER_KEY);
     } catch {

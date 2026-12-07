@@ -2,6 +2,11 @@ import Controller from '@ember/controller';
 import { tracked } from '@glimmer/tracking';
 import { service } from '@ember/service';
 import { SHIPPING_OPTIONS } from 'dermakor-ember/services/cart';
+import {
+  isValidEcuadorId,
+  isValidPhone,
+  sanitizeInput,
+} from 'dermakor-ember/utils/dermakor';
 
 export default class CheckoutController extends Controller {
   @service auth;
@@ -50,29 +55,51 @@ export default class CheckoutController extends Controller {
   submitBilling = (event) => {
     event.preventDefault();
     this.errorMsg = '';
+    const nombre = sanitizeInput(this.nombre);
+    const cedulaRuc = sanitizeInput(this.cedulaRuc);
+    const correo = sanitizeInput(this.correo).toLowerCase();
+    const telefono = sanitizeInput(this.telefono);
+    const direccion = sanitizeInput(this.direccion);
+    const ciudad = sanitizeInput(this.ciudad);
+    const provincia = sanitizeInput(this.provincia);
+    const codigoPostal = sanitizeInput(this.codigoPostal) || '170102';
+    const referencia = sanitizeInput(this.referencia);
+
     if (
-      !this.nombre.trim() ||
-      !this.cedulaRuc.trim() ||
-      !this.correo.trim() ||
-      !this.telefono.trim() ||
-      !this.direccion.trim() ||
-      !this.ciudad.trim() ||
-      !this.provincia.trim()
+      !nombre ||
+      !cedulaRuc ||
+      !correo ||
+      !telefono ||
+      !direccion ||
+      !ciudad ||
+      !provincia
     ) {
-      this.errorMsg = 'Completa todos los campos requeridos de facturación y entrega.';
+      this.errorMsg =
+        'Completa todos los campos requeridos de facturación y entrega.';
+      return;
+    }
+
+    if (!isValidEcuadorId(cedulaRuc)) {
+      this.errorMsg =
+        'Ingresa una Cédula (10 dígitos) o R.U.C. (13 dígitos) válido.';
+      return;
+    }
+
+    if (!isValidPhone(telefono)) {
+      this.errorMsg = 'Ingresa un teléfono de contacto válido (9 o 10 dígitos).';
       return;
     }
 
     this.cart.saveBillingData({
-      nombre: this.nombre.trim(),
-      cedulaRuc: this.cedulaRuc.trim(),
-      correo: this.correo.trim().toLowerCase(),
-      telefono: this.telefono.trim(),
-      direccion: this.direccion.trim(),
-      ciudad: this.ciudad.trim(),
-      provincia: this.provincia.trim(),
-      codigoPostal: this.codigoPostal.trim() || '170102',
-      referencia: this.referencia.trim(),
+      nombre,
+      cedulaRuc,
+      correo,
+      telefono,
+      direccion,
+      ciudad,
+      provincia,
+      codigoPostal,
+      referencia,
     });
 
     this.router.transitionTo('pago');

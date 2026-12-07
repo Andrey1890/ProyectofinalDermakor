@@ -98,6 +98,12 @@ import { formatMoney } from 'dermakor-ember/utils/dermakor';
           <span>Subtotal</span>
           <span>{{formatMoney @controller.cart.subtotal}}</span>
         </div>
+        {{#if @controller.cart.discountAmount}}
+          <div class="linea-resumen u-s-1099c2">
+            <span>Descuento ({{@controller.cart.cupon.codigo}})</span>
+            <span>-{{formatMoney @controller.cart.discountAmount}}</span>
+          </div>
+        {{/if}}
         <div class="linea-resumen">
           <span>IVA (15%)</span>
           <span>{{formatMoney @controller.cart.iva}}</span>

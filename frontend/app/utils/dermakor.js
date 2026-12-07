@@ -83,6 +83,31 @@ export function decodeJwtPayload(token) {
 
 export function isJwtExpired(token) {
   const payload = decodeJwtPayload(token);
-  if (!payload || typeof payload.exp !== 'number') return false;
+  if (!payload || typeof payload.exp !== 'number') return true;
   return Date.now() >= payload.exp * 1000;
+}
+
+export function sanitizeInput(value) {
+  return [...String(value ?? '')]
+    .filter((ch) => {
+      const code = ch.charCodeAt(0);
+      return code >= 32 && code !== 127 && ch !== '<' && ch !== '>';
+    })
+    .join('')
+    .trim();
+}
+
+export function isValidEcuadorId(value) {
+  const digits = String(value || '').trim();
+  if (!/^\d{10}(\d{3})?$/.test(digits)) return false;
+  if (digits.length === 13) {
+    const est = Number.parseInt(digits.slice(10), 10);
+    return est >= 1 && est <= 999;
+  }
+  return true;
+}
+
+export function isValidPhone(value) {
+  const digits = String(value || '').replace(/[\s\-()]/g, '');
+  return /^\d{9,10}$/.test(digits);
 }
