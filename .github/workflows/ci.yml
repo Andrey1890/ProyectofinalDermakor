@@ -12,36 +12,62 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  lint:
-    name: "Lint"
+  frontend-ci:
+    name: Frontend Ember Lint & QUnit Tests
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: ./frontend
 
     steps:
-      - uses: actions/checkout@v6
-      - name: Install Node
-        uses: actions/setup-node@v6
+      - uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: '22'
           cache: npm
-      - name: Install Dependencies
-        run: npm ci
-      - name: Lint
-        run: npm run lint
+          cache-dependency-path: frontend/package-lock.json
 
-  test:
-    name: "Test"
+      - name: Install dependencies
+        run: npm ci
+
+      - name: ESLint
+        run: npm run lint:js
+
+      - name: Template Lint
+        run: npm run lint:hbs
+
+      - name: Run QUnit Tests (Testem + Headless Chrome)
+        run: npm test
+
+  backend-ci:
+    name: Backend Prisma Validation & Security Tests
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: ./backend
+    env:
+      DATABASE_URL: "postgresql://user:pass@localhost:5432/postgres?sslmode=require"
+      JWT_SECRET: "ci_test_jwt_secret_2026"
 
     steps:
-      - uses: actions/checkout@v6
-      - name: Install Node
-        uses: actions/setup-node@v6
+      - uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: '22'
           cache: npm
-      - name: Install Dependencies
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install dependencies
         run: npm ci
-      - name: Run Tests
+
+      - name: Validate Prisma schema & generate client
+        run: |
+          npx prisma validate
+          npx prisma generate
+
+      - name: Run Security & Middleware Unit Tests
         run: npm test
