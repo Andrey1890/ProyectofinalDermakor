@@ -1,21 +1,17 @@
-# compiled output
-/dist/
-/tmp/
+# Dependencies & build outputs
+**/node_modules/
+**/dist/
+**/tmp/
+**/coverage/
+**/.eslintcache
+**/npm-debug.log*
+**/yarn-error.log
+**/testem.log
+**/DEBUG/
 
-# dependencies
-/node_modules/
-
-# misc
+# Local secrets & env
+**/.env
+**/.env.local
+**/.env.*.local
 *.local
-.env
-.env.local
-.env.*.local
-/.pnp*
-/.eslintcache
-/coverage/
-/npm-debug.log*
-/testem.log
-/yarn-error.log
-
-# broccoli-debug
-/DEBUG/
+!**/frontend/.env.development
