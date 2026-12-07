@@ -11,6 +11,7 @@ const {
 
 const SINGLETON_TOKEN = Symbol("ProductoRepository");
 const BACKUP_JSON_CANDIDATES = [
+  path.resolve(__dirname, "../../../frontend/public/data/productos.json"),
   path.resolve(__dirname, "../../../frontend/assets/data/productos.json"),
   path.resolve(__dirname, "../../../frontend/data/productos.json"),
   path.resolve(__dirname, "../../frontend-client/data/productos.json")
@@ -249,14 +250,124 @@ class ProductoRepository {
       });
 
       if (patch.imagen !== undefined) {
-        await tx.productoImagenes.updateMany({
+        const imgUpdate = await tx.productoImagenes.updateMany({
           where: { id_producto: existing.id_producto_db },
           data: { img_url: merged.imagen }
         });
+        if (!imgUpdate || imgUpdate.count === 0) {
+          const idImagen = await this.#db.nextId(tx, "ProductoImagenes", "id_imagen", "IMG");
+          await tx.productoImagenes.create({
+            data: {
+              id_imagen: idImagen,
+              id_producto: existing.id_producto_db,
+              img_url: merged.imagen,
+              img_orden: 1,
+              img_es_portada: "S"
+            }
+          });
+        }
+      }
+
+      if (patch.stock !== undefined && Number.isFinite(Number(patch.stock))) {
+        const targetStock = Math.max(0, Number.parseInt(String(patch.stock), 10));
+        const allLots = await tx.lotes.findMany({
+          where: { id_producto: existing.id_producto_db }
+        });
+        const activeLots = (Array.isArray(allLots) ? allLots : [])
+          .filter((l) => {
+            const est = String(l.lot_estado || "").trim().toUpperCase();
+            return est === "ACTIVO" || est === "DISPONIBLE";
+          })
+          .sort((a, b) => new Date(a.lot_fecha_caducidad).getTime() - new Date(b.lot_fecha_caducidad).getTime());
+
+        const currentDisp = activeLots.reduce((acc, l) => acc + Number(l.lot_stock_actual || 0), 0);
+        const delta = targetStock - currentDisp;
+        const touchedLots = [];
+
+        if (delta > 0) {
+          if (activeLots.length > 0) {
+            const targetLot = activeLots[activeLots.length - 1];
+            const idLote = String(targetLot.id_lote).trim();
+            await tx.lotes.update({
+              where: { id_lote: idLote },
+              data: { lot_stock_actual: { increment: delta } }
+            });
+            touchedLots.push({ id_lote: idLote, qty: delta });
+          } else {
+            const idLote = await this.#db.nextId(tx, "Lotes", "id_lote", "LOT");
+            const seq = idLote.replace("LOT", "").slice(-4);
+            const today = new Date();
+            const exp = new Date(today.getTime() + 18 * 30 * 24 * 60 * 60 * 1000);
+            await tx.lotes.create({
+              data: {
+                id_lote: idLote,
+                id_producto: existing.id_producto_db,
+                id_sede: "SED0000001",
+                lot_numero: `LOT-ADJ-${seq}`,
+                lot_fecha_fabricacion: today,
+                lot_fecha_caducidad: exp,
+                lot_stock_actual: delta,
+                lot_estado: "ACTIVO"
+              }
+            });
+            touchedLots.push({ id_lote: idLote, qty: delta });
+          }
+        } else if (delta < 0) {
+          let remaining = Math.abs(delta);
+          for (const lote of activeLots) {
+            if (remaining <= 0) break;
+            const lotStock = Number(lote.lot_stock_actual || 0);
+            if (lotStock <= 0) continue;
+            const take = Math.min(remaining, lotStock);
+            const idLote = String(lote.id_lote).trim();
+            await tx.lotes.update({
+              where: { id_lote: idLote },
+              data: { lot_stock_actual: { decrement: take } }
+            });
+            touchedLots.push({ id_lote: idLote, qty: take });
+            remaining -= take;
+          }
+        }
+
+        if (touchedLots.length > 0) {
+          try {
+            const [sedeRow, empRow] = await Promise.all([
+              tx.sedes.findFirst({ where: { id_sede: "SED0000001" } }),
+              tx.empleados.findFirst({ where: { id_empleado: "EMP0000001" } })
+            ]);
+            if (sedeRow && empRow) {
+              const idAjuste = await this.#db.nextId(tx, "AjustesInventario", "id_ajuste", "AJU");
+              const ajuNum = `AJU-2026-${idAjuste.replace("AJU", "").slice(-4)}`.slice(0, 15);
+              await tx.ajustesInventario.create({
+                data: {
+                  id_ajuste: idAjuste,
+                  id_sede: "SED0000001",
+                  id_empleado: "EMP0000001",
+                  aju_numero: ajuNum,
+                  aju_tipo: delta > 0 ? "INGRESO" : "EGRESO",
+                  aju_motivo: "EDICION_STOCK",
+                  aju_observacion: `Ajuste stock producto ${existing.id_producto_db} (${currentDisp} -> ${targetStock})`.slice(0, 150)
+                }
+              });
+              for (const touched of touchedLots) {
+                await tx.ajusteDetalle.create({
+                  data: {
+                    id_ajuste: idAjuste,
+                    id_lote: touched.id_lote,
+                    ade_cantidad: touched.qty,
+                    ade_observacion: `Edicion catalogo (${currentDisp} -> ${targetStock})`.slice(0, 100)
+                  }
+                });
+              }
+            }
+          } catch (_auditErr) {
+            // Mejor esfuerzo para trazabilidad en AjusteInventario si la DB tiene catalogos base completos
+          }
+        }
       }
     });
 
-    return merged.toDTO();
+    return (await this.findByIdOrSlug(existing.id_producto_db)) || merged.toDTO();
   }
 
   async remove(identifier) {

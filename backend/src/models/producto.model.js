@@ -42,7 +42,7 @@ class ProductoModel {
     this.imagen = String(props.imagen || "").trim();
     this.destacadoHome = Boolean(props.destacadoHome);
     this.esExosoma = Boolean(props.esExosoma || normalizeText(this.categoria) === "exosomas");
-    this.createdAt = String(props.createdAt || "2026-01-15T00:00:00.000Z").trim();
+    this.createdAt = String(props.createdAt || new Date().toISOString()).trim();
     this.descripcion = String(props.descripcion || "").trim();
     this.principiosActivos = Array.isArray(props.principiosActivos) ? props.principiosActivos : [];
     this.beneficios = Array.isArray(props.beneficios) ? props.beneficios : [];

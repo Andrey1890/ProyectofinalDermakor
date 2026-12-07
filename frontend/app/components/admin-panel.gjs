@@ -3,18 +3,15 @@ import { tracked } from '@glimmer/tracking';
 import { service } from '@ember/service';
 import { on } from '@ember/modifier';
 import { fn } from '@ember/helper';
-import { formatMoney, assetUrl } from 'dermakor-ember/utils/dermakor';
+import { formatMoney } from 'dermakor-ember/utils/dermakor';
+import SuppliersManager from 'dermakor-ember/components/admin/suppliers-manager';
+import PurchasesMasterDetail from 'dermakor-ember/components/admin/purchases-master-detail';
+import ProductsManager from 'dermakor-ember/components/admin/products-manager';
+import OrdersMasterDetail from 'dermakor-ember/components/admin/orders-master-detail';
+import KardexAndTables from 'dermakor-ember/components/admin/kardex-and-tables';
 
 function isEq(a, b) {
   return a === b;
-}
-
-function getProp(obj, key) {
-  if (!obj || !key) return '';
-  const val = obj[key];
-  if (val === null || val === undefined) return '—';
-  if (typeof val === 'object') return JSON.stringify(val);
-  return String(val);
 }
 
 export default class AdminPanel extends Component {
@@ -28,47 +25,13 @@ export default class AdminPanel extends Component {
   @tracked archStatusText = 'Verificando conexión...';
   @tracked archStatusOk = true;
 
-  // Mis Pedidos & Ventas Admin
-  @tracked myOrders = [];
-  @tracked allOrders = [];
   @tracked adminProducts = [];
-  @tracked sedes = [];
-  @tracked proveedores = [];
-  @tracked empleados = [];
+  @tracked myOrders = [];
+  @tracked preselectedSupplierId = null;
 
-  // Formulario Producto Admin
-  @tracked editingProdId = '';
-  @tracked prodNombre = '';
-  @tracked prodMarca = 'Dermclar';
-  @tracked prodCategoria = 'Cuidado facial';
-  @tracked prodPrecio = '';
-  @tracked prodStock = '25';
-  @tracked prodImagen = 'images/01_exoface.webp';
-
-  // Venta rápida Admin
-  @tracked ventaProdId = '';
-  @tracked ventaCantidad = '1';
-  @tracked ventaCliente = '';
-  @tracked ventaEstado = 'PENDIENTE';
-
-  // Kárdex & Lotes
-  @tracked kardexProdId = '';
-  @tracked kardexMovimientos = [];
-  @tracked kardexResumen = null;
-  @tracked lotesList = [];
-
-  // Ajuste rápido
-  @tracked ajusteProdId = '';
-  @tracked ajusteLoteId = '';
-  @tracked ajusteTipo = 'INGRESO';
-  @tracked ajusteCantidad = '5';
-  @tracked ajusteMotivo = 'Reabastecimiento manual';
-
-  // 30 Tablas Meta
-  @tracked entitiesMeta = [];
-  @tracked selectedEntitySlug = 'productos';
-  @tracked entityRows = [];
-  @tracked entityCols = [];
+  // Modal de Confirmación In-App (reemplaza window.confirm)
+  @tracked confirmState = null;
+  @tracked isConfirmBusy = false;
 
   constructor() {
     super(...arguments);
@@ -81,10 +44,6 @@ export default class AdminPanel extends Component {
 
   get backendApiUrl() {
     return `${this.api.baseUrl}/api`;
-  }
-
-  get currentProdPreviewSrc() {
-    return assetUrl(this.prodImagen || 'images/01_exoface.webp');
   }
 
   async _initLoad() {
@@ -118,23 +77,54 @@ export default class AdminPanel extends Component {
     }
   }
 
-  setStatus(msg, ok = true) {
+  setStatus = (msg, ok = true) => {
     this.statusMsg = msg;
     this.statusOk = ok;
-  }
+    if (typeof document !== 'undefined') {
+      const alertEl = document.getElementById('admin-status-banner');
+      if (alertEl) {
+        alertEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    }
+  };
 
-  updateField = (field, event) => {
-    this[field] = event.target.value;
+  dismissStatus = () => {
+    this.statusMsg = '';
+  };
+
+  openConfirmModal = (opts) => {
+    this.confirmState = opts;
+  };
+
+  closeConfirmModal = () => {
+    if (this.isConfirmBusy) return;
+    this.confirmState = null;
+  };
+
+  acceptConfirmModal = async () => {
+    if (!this.confirmState?.onAccept || this.isConfirmBusy) return;
+    this.isConfirmBusy = true;
+    try {
+      await this.confirmState.onAccept();
+      this.confirmState = null;
+    } finally {
+      this.isConfirmBusy = false;
+    }
   };
 
   switchTab = async (tab) => {
     this.activeTab = tab;
-    this.statusMsg = '';
     if (tab === 'mis-pedidos') await this.loadMyOrders();
     if (tab === 'productos') await this.loadProducts();
-    if (tab === 'pedidos-admin') await this.loadAllOrders();
-    if (tab === 'kardex') await this.loadKardexSection();
-    if (tab === 'tablas') await this.loadEntitiesTab();
+  };
+
+  startPurchaseForSupplier = (idProveedor) => {
+    this.preselectedSupplierId = idProveedor;
+    this.activeTab = 'compras';
+  };
+
+  clearInitialSupplier = () => {
+    this.preselectedSupplierId = null;
   };
 
   loadMyOrders = async () => {
@@ -142,7 +132,10 @@ export default class AdminPanel extends Component {
       const res = await this.api.request('/api/pedidos/mis-pedidos');
       this.myOrders = res?.pedidos || res?.data || [];
     } catch (err) {
-      this.setStatus(err?.message || 'No se pudieron cargar tus pedidos.', false);
+      this.setStatus(
+        err?.message || 'No se pudieron cargar tus pedidos.',
+        false
+      );
     }
   };
 
@@ -154,260 +147,8 @@ export default class AdminPanel extends Component {
           String(a.id_producto_db || '')
         )
       );
-      if (!this.ventaProdId && this.adminProducts[0]) {
-        this.ventaProdId =
-          this.adminProducts[0].id_producto_db || this.adminProducts[0].id;
-      }
-      if (!this.kardexProdId && this.adminProducts[0]) {
-        this.kardexProdId =
-          this.adminProducts[0].id_producto_db || this.adminProducts[0].id;
-      }
-      if (!this.ajusteProdId && this.adminProducts[0]) {
-        this.ajusteProdId =
-          this.adminProducts[0].id_producto_db || this.adminProducts[0].id;
-      }
     } catch (err) {
       this.setStatus(err?.message || 'Error al cargar catálogo.', false);
-    }
-  };
-
-  editProduct = (prod) => {
-    this.editingProdId = prod.id_producto_db || prod.id || '';
-    this.prodNombre = prod.nombre || '';
-    this.prodMarca = prod.marca || 'Dermclar';
-    this.prodCategoria = prod.categoria || 'Cuidado facial';
-    this.prodPrecio = String(Number(prod.precio || 0));
-    this.prodStock = String(Number(prod.stock || 25));
-    this.prodImagen = prod.imagen || 'images/01_exoface.webp';
-  };
-
-  resetProductForm = () => {
-    this.editingProdId = '';
-    this.prodNombre = '';
-    this.prodMarca = 'Dermclar';
-    this.prodCategoria = 'Cuidado facial';
-    this.prodPrecio = '';
-    this.prodStock = '25';
-    this.prodImagen = 'images/01_exoface.webp';
-  };
-
-  saveProduct = async (event) => {
-    event.preventDefault();
-    const payload = {
-      nombre: this.prodNombre.trim(),
-      marca: this.prodMarca.trim() || 'Dermclar',
-      categoria: this.prodCategoria.trim() || 'Cuidado facial',
-      precio: Number(this.prodPrecio),
-      stock: Number.parseInt(this.prodStock || '25', 10),
-      imagen: this.prodImagen.trim() || 'images/01_exoface.webp',
-    };
-    try {
-      if (this.editingProdId) {
-        await this.api.request(
-          `/api/productos/${encodeURIComponent(this.editingProdId)}`,
-          { method: 'PUT', body: payload }
-        );
-        this.setStatus('Producto actualizado correctamente en Supabase.', true);
-      } else {
-        await this.api.request('/api/productos', {
-          method: 'POST',
-          body: payload,
-        });
-        this.setStatus('Producto creado correctamente con JWT Admin.', true);
-      }
-      this.resetProductForm();
-      await this.loadProducts();
-    } catch (err) {
-      this.setStatus(err?.message || 'Error al guardar producto.', false);
-    }
-  };
-
-  deleteProduct = async (prod) => {
-    const id = prod.id_producto_db || prod.id;
-    if (!window.confirm(`¿Desactivar producto "${prod.nombre}"?`)) return;
-    try {
-      await this.api.request(`/api/productos/${encodeURIComponent(id)}`, {
-        method: 'DELETE',
-      });
-      this.setStatus(`Producto "${prod.nombre}" desactivado.`, true);
-      await this.loadProducts();
-    } catch (err) {
-      this.setStatus(err?.message || 'Error al eliminar producto.', false);
-    }
-  };
-
-  loadAllOrders = async () => {
-    try {
-      const [res] = await Promise.all([
-        this.api.request('/api/pedidos'),
-        this.loadProducts(),
-      ]);
-      this.allOrders = Array.isArray(res) ? res : res?.data || [];
-    } catch (err) {
-      this.setStatus(err?.message || 'No se pudieron cargar pedidos.', false);
-    }
-  };
-
-  submitQuickSale = async (event) => {
-    event.preventDefault();
-    try {
-      const res = await this.api.request('/api/v1/inventario/ventas', {
-        method: 'POST',
-        body: {
-          cliente_nombre: this.ventaCliente.trim() || 'Cliente Mostrador',
-          estado_inicial: this.ventaEstado || 'PENDIENTE',
-          items: [
-            {
-              id_producto: this.ventaProdId,
-              cantidad: Number.parseInt(this.ventaCantidad || '1', 10),
-            },
-          ],
-        },
-      });
-      this.setStatus(
-        `Pedido ${res?.ped_numero || res?.id_pedido || ''} registrado en estado ${this.ventaEstado}.`,
-        true
-      );
-      this.ventaCliente = '';
-      await this.loadAllOrders();
-    } catch (err) {
-      this.setStatus(err?.message || 'Error al registrar venta/reserva.', false);
-    }
-  };
-
-  approveOrder = async (order) => {
-    try {
-      await this.api.request(
-        `/api/pedidos/${encodeURIComponent(order.id_pedido)}/aprobar`,
-        { method: 'POST', body: {} }
-      );
-      this.setStatus(`Pedido ${order.ped_numero} aprobado y pagado.`, true);
-      await this.loadAllOrders();
-    } catch (err) {
-      this.setStatus(err?.message || 'No se pudo aprobar el pedido.', false);
-    }
-  };
-
-  cancelOrder = async (order) => {
-    if (!window.confirm(`¿Cancelar pedido ${order.ped_numero} y devolver stock?`)) {
-      return;
-    }
-    try {
-      await this.api.request(
-        `/api/pedidos/${encodeURIComponent(order.id_pedido)}/cancelar`,
-        { method: 'POST', body: { motivo: 'Cancelado desde Panel Admin Ember' } }
-      );
-      this.setStatus(`Pedido ${order.ped_numero} cancelado y stock revertido.`, true);
-      await this.loadAllOrders();
-    } catch (err) {
-      this.setStatus(err?.message || 'No se pudo cancelar el pedido.', false);
-    }
-  };
-
-  loadKardexSection = async () => {
-    try {
-      await this.loadProducts();
-      const [sedesRes, empRes] = await Promise.all([
-        this.api.request('/api/v1/sedes?raw=true').catch(() => ({ data: [] })),
-        this.api.request('/api/v1/empleados?raw=true').catch(() => ({ data: [] })),
-      ]);
-      this.sedes = Array.isArray(sedesRes) ? sedesRes : sedesRes?.data || [];
-      this.empleados = Array.isArray(empRes) ? empRes : empRes?.data || [];
-      await this.queryKardex();
-    } catch (err) {
-      this.setStatus(err?.message || 'Error al cargar Kárdex.', false);
-    }
-  };
-
-  queryKardex = async () => {
-    if (!this.kardexProdId) return;
-    try {
-      const [kData, lData] = await Promise.all([
-        this.api.request(
-          `/api/v1/inventario/kardex?id_producto=${encodeURIComponent(this.kardexProdId)}`
-        ),
-        this.api.request(
-          `/api/v1/inventario/lotes?id_producto=${encodeURIComponent(this.kardexProdId)}`
-        ),
-      ]);
-      this.kardexResumen = kData || null;
-      this.kardexMovimientos = kData?.movimientos || [];
-      this.lotesList = lData?.lotes || [];
-      if (this.lotesList[0]) {
-        this.ajusteLoteId = this.lotesList[0].id_lote;
-      }
-    } catch (err) {
-      this.setStatus(err?.message || 'Error al consultar Kárdex y lotes.', false);
-    }
-  };
-
-  onSelectKardexProd = async (event) => {
-    this.kardexProdId = event.target.value;
-    this.ajusteProdId = event.target.value;
-    await this.queryKardex();
-  };
-
-  submitAjuste = async (event) => {
-    event.preventDefault();
-    try {
-      const res = await this.api.request('/api/v1/inventario/ajustes', {
-        method: 'POST',
-        body: {
-          id_sede: this.sedes[0]?.id_sede || 'SED0000001',
-          id_empleado: this.empleados[0]?.id_empleado || 'EMP0000001',
-          tipo: this.ajusteTipo,
-          motivo: this.ajusteMotivo,
-          observacion: 'Ajuste ejecutado desde Panel Ember',
-          items: [
-            {
-              id_producto: this.ajusteProdId || this.kardexProdId,
-              id_lote: this.ajusteLoteId || undefined,
-              cantidad: Number.parseInt(this.ajusteCantidad || '1', 10),
-            },
-          ],
-        },
-      });
-      this.setStatus(
-        `Ajuste ${res?.ajuste?.aju_numero || ''} registrado y stock actualizado.`,
-        true
-      );
-      await this.queryKardex();
-    } catch (err) {
-      this.setStatus(err?.message || 'Error al registrar ajuste.', false);
-    }
-  };
-
-  loadEntitiesTab = async () => {
-    try {
-      if (this.entitiesMeta.length === 0) {
-        const meta = await this.api.request('/api/v1/meta/entidades');
-        this.entitiesMeta = meta?.entidades || [];
-      }
-      await this.loadEntityRows(this.selectedEntitySlug);
-    } catch (err) {
-      this.setStatus(err?.message || 'No se pudieron cargar las tablas.', false);
-    }
-  };
-
-  onSelectEntity = async (event) => {
-    this.selectedEntitySlug = event.target.value;
-    await this.loadEntityRows(this.selectedEntitySlug);
-  };
-
-  loadEntityRows = async (slug) => {
-    try {
-      const res =
-        slug === 'productos'
-          ? await this.catalog.loadProducts(true)
-          : await this.api.request(`/api/v1/${encodeURIComponent(slug)}?raw=true`);
-      const rows = Array.isArray(res) ? res : res?.data || [];
-      this.entityRows = rows.slice(0, 50);
-      this.entityCols =
-        this.entityRows.length > 0
-          ? Object.keys(this.entityRows[0]).slice(0, 6)
-          : [];
-    } catch (err) {
-      this.setStatus(err?.message || 'Error cargando tabla.', false);
     }
   };
 
@@ -420,58 +161,48 @@ export default class AdminPanel extends Component {
         Centro de Gestión, Inventario y Pedidos
       </h1>
       <p class="u-s-4dea5a">
-        Control protegido mediante JWT y autorización por roles (<code>admin</code> /
-        <code>user</code>) en Ember.js.
+        Operación integral Cabecera → Detalle protegida mediante JWT y autorización RBAC (<code>admin</code> / <code>user</code>).
       </p>
 
-      <section class="u-s-1e6b1e"
-        id="arquitectura-desacoplada-panel"
-        aria-label="Estado de arquitectura desacoplada"
-      >
-        <h2 class="u-s-1a9099">
-          Arquitectura Full Stack Separada (3 Capas Independientes)
-        </h2>
-        <div class="u-s-5d6a01"
-        >
+      <details class="diagnostico-sistema-collapsible u-mb-20" id="arquitectura-desacoplada-panel">
+        <summary>
+          Arquitectura Full Stack (3 Capas) — Estado:
+          <span class="u-fw-600 {{if this.archStatusOk 'u-col-emerald' 'u-col-red'}}">
+            {{this.archStatusText}}
+          </span>
+        </summary>
+        <div class="u-s-5d6a01 u-mt-12">
           <div class="u-s-807040">
-            <strong class="u-s-80982d">
-              Capa 3 — Frontend SPA (Ember 7)
-            </strong>
-            <span class="u-s-19fae4">Alojamiento: GitHub Pages</span>
-            <code class="u-s-f5fc31">
-              {{this.originUrl}}
-            </code>
+            <strong class="u-s-80982d">Capa 3 — Frontend SPA (Ember 7)</strong>
+            <code class="u-s-f5fc31">{{this.originUrl}}</code>
           </div>
           <div class="u-s-807040">
-            <strong class="u-s-80982d">
-              Capa 2 — Backend REST MVC
-            </strong>
-            <span class="u-s-19fae4">Alojamiento: Vercel Serverless</span>
-            <code class="u-s-f5fc31">
-              {{this.backendApiUrl}}
-            </code>
+            <strong class="u-s-80982d">Capa 2 — Backend REST MVC (Vercel)</strong>
+            <code class="u-s-f5fc31">{{this.backendApiUrl}}</code>
           </div>
           <div class="u-s-807040">
-            <strong class="u-s-80982d">
-              Capa 1 — Datos (Supabase + Prisma)
-            </strong>
-            <span class="u-s-19fae4">ORM: Prisma sin SQL expuesto</span>
-            <span
-              class="u-fw-600 {{if this.archStatusOk 'u-col-emerald' 'u-col-red'}}"
-            >
-              {{this.archStatusText}}
-            </span>
+            <strong class="u-s-80982d">Capa 1 — PostgreSQL + Prisma ORM</strong>
+            <span>{{this.archStatusText}}</span>
           </div>
         </div>
-      </section>
+      </details>
 
       {{#if this.statusMsg}}
         <div
-          class={{if this.statusOk "admin-alert-ok" "admin-alert-err"}}
+          id="admin-status-banner"
+          class="admin-status-flex {{if this.statusOk 'admin-alert-ok' 'admin-alert-err'}}"
           role="alert"
           aria-live="polite"
         >
-          {{this.statusMsg}}
+          <span>{{this.statusMsg}}</span>
+          <button
+            type="button"
+            class="btn-accion-sm"
+            aria-label="Ocultar aviso"
+            {{on "click" this.dismissStatus}}
+          >
+            ✕
+          </button>
         </div>
       {{/if}}
 
@@ -479,8 +210,7 @@ export default class AdminPanel extends Component {
         <div class="caja-formulario u-s-55acce">
           <h2 class="titulo-seccion-form">Autenticación requerida</h2>
           <p class="u-s-c71807">
-            Inicia sesión para ver tus pedidos o administrar el catálogo, inventario y
-            tablas (si posees rol <code>admin</code>).
+            Inicia sesión para ver tus pedidos o administrar proveedores, compras, catálogo, ventas y tablas relacionales (si posees rol <code>admin</code>).
           </p>
           <button
             type="button"
@@ -491,28 +221,102 @@ export default class AdminPanel extends Component {
           </button>
         </div>
       {{else}}
-        <div class="admin-tabs-bar" role="tablist" aria-label="Secciones de gestión">
+        {{#if this.auth.isAdmin}}
+          <div class="admin-guia-bar" role="tablist" aria-label="Flujo guiado de administración">
+            <button
+              type="button"
+              class="admin-guia-paso {{if (isEq this.activeTab 'proveedores') 'activo'}}"
+              {{on "click" (fn this.switchTab "proveedores")}}
+            >
+              <span class="guia-num">1</span>
+              <span>
+                <strong>Proveedores</strong>
+                <small>Crear, editar y asociar RUC</small>
+              </span>
+            </button>
+            <button
+              type="button"
+              class="admin-guia-paso {{if (isEq this.activeTab 'compras') 'activo'}}"
+              {{on "click" (fn this.switchTab "compras")}}
+            >
+              <span class="guia-num">2</span>
+              <span>
+                <strong>Compras (Cab./Det.)</strong>
+                <small>Órdenes y recepción FEFO</small>
+              </span>
+            </button>
+            <button
+              type="button"
+              class="admin-guia-paso {{if (isEq this.activeTab 'productos') 'activo'}}"
+              {{on "click" (fn this.switchTab "productos")}}
+            >
+              <span class="guia-num">3</span>
+              <span>
+                <strong>Catálogo ({{this.adminProducts.length}})</strong>
+                <small>Editar stock y publicar</small>
+              </span>
+            </button>
+            <button
+              type="button"
+              class="admin-guia-paso {{if (isEq this.activeTab 'pedidos-admin') 'activo'}}"
+              {{on "click" (fn this.switchTab "pedidos-admin")}}
+            >
+              <span class="guia-num">4</span>
+              <span>
+                <strong>Pedidos (Cab./Det.)</strong>
+                <small>Registrar, editar y aprobar</small>
+              </span>
+            </button>
+            <button
+              type="button"
+              class="admin-guia-paso {{if (isEq this.activeTab 'kardex') 'activo'}}"
+              {{on "click" (fn this.switchTab "kardex")}}
+            >
+              <span class="guia-num">5</span>
+              <span>
+                <strong>Kárdex y Lotes</strong>
+                <small>Trazabilidad y ajustes</small>
+              </span>
+            </button>
+          </div>
+        {{/if}}
+
+        <div class="admin-tabs-bar" role="tablist" aria-label="Vistas adicionales">
           {{#if this.auth.isAdmin}}
+            <button
+              type="button"
+              class="admin-tab-btn {{if (isEq this.activeTab 'proveedores') 'activo'}}"
+              {{on "click" (fn this.switchTab "proveedores")}}
+            >
+              🏭 Proveedores
+            </button>
+            <button
+              type="button"
+              class="admin-tab-btn {{if (isEq this.activeTab 'compras') 'activo'}}"
+              {{on "click" (fn this.switchTab "compras")}}
+            >
+              🚚 Compras y Bodega
+            </button>
             <button
               type="button"
               class="admin-tab-btn {{if (isEq this.activeTab 'productos') 'activo'}}"
               {{on "click" (fn this.switchTab "productos")}}
             >
-              📦 Catálogo ({{this.adminProducts.length}})
+              📦 Catálogo Publicado
             </button>
             <button
               type="button"
               class="admin-tab-btn {{if (isEq this.activeTab 'pedidos-admin') 'activo'}}"
               {{on "click" (fn this.switchTab "pedidos-admin")}}
             >
-              🧾 Ventas y Reservas
+              🧾 Pedidos y Ventas
             </button>
             <button
               type="button"
               class="admin-tab-btn {{if (isEq this.activeTab 'kardex') 'activo'}}"
               {{on "click" (fn this.switchTab "kardex")}}
             >
-              📊 Kárdex y Lotes FEFO
+              📊 Kárdex FEFO
             </button>
             <button
               type="button"
@@ -530,6 +334,62 @@ export default class AdminPanel extends Component {
             🛍️ Mis Pedidos
           </button>
         </div>
+
+        {{#if (isEq this.activeTab "proveedores")}}
+          <SuppliersManager
+            @onNotify={{this.setStatus}}
+            @onConfirm={{this.openConfirmModal}}
+            @onCreatePurchaseForSupplier={{this.startPurchaseForSupplier}}
+          />
+        {{/if}}
+
+        {{#if (isEq this.activeTab "compras")}}
+          <PurchasesMasterDetail
+            @products={{this.adminProducts}}
+            @initialSupplierId={{this.preselectedSupplierId}}
+            @onClearInitialSupplier={{this.clearInitialSupplier}}
+            @onNotify={{this.setStatus}}
+            @onConfirm={{this.openConfirmModal}}
+            @onRefreshCatalog={{this.loadProducts}}
+            @onGoSuppliers={{fn this.switchTab "proveedores"}}
+          />
+        {{/if}}
+
+        {{#if (isEq this.activeTab "productos")}}
+          <ProductsManager
+            @products={{this.adminProducts}}
+            @onReloadProducts={{this.loadProducts}}
+            @onNotify={{this.setStatus}}
+            @onConfirm={{this.openConfirmModal}}
+          />
+        {{/if}}
+
+        {{#if (isEq this.activeTab "pedidos-admin")}}
+          <OrdersMasterDetail
+            @products={{this.adminProducts}}
+            @onNotify={{this.setStatus}}
+            @onConfirm={{this.openConfirmModal}}
+            @onRefreshCatalog={{this.loadProducts}}
+          />
+        {{/if}}
+
+        {{#if (isEq this.activeTab "kardex")}}
+          <KardexAndTables
+            @mode="kardex"
+            @products={{this.adminProducts}}
+            @onNotify={{this.setStatus}}
+            @onRefreshCatalog={{this.loadProducts}}
+          />
+        {{/if}}
+
+        {{#if (isEq this.activeTab "tablas")}}
+          <KardexAndTables
+            @mode="tablas"
+            @products={{this.adminProducts}}
+            @onNotify={{this.setStatus}}
+            @onRefreshCatalog={{this.loadProducts}}
+          />
+        {{/if}}
 
         {{#if (isEq this.activeTab "mis-pedidos")}}
           <div class="caja-formulario">
@@ -562,438 +422,48 @@ export default class AdminPanel extends Component {
             {{/if}}
           </div>
         {{/if}}
+      {{/if}}
 
-        {{#if (isEq this.activeTab "productos")}}
-          <div class="caja-formulario u-s-dc2cb2">
-            <h2 class="titulo-seccion-form">
-              {{if this.editingProdId "Editar Producto" "Registrar Nuevo Producto"}}
-            </h2>
-            <form {{on "submit" this.saveProduct}}>
-              <div class="fila-formulario">
-                <div class="campo-grupo">
-                  <label class="campo-etiqueta" for="emb-prod-nombre">Nombre del producto *</label>
-                  <input
-                    id="emb-prod-nombre"
-                    type="text"
-                    class="campo-control"
-                    value={{this.prodNombre}}
-                    required
-                    {{on "input" (fn this.updateField "prodNombre")}}
-                  />
-                </div>
-                <div class="campo-grupo">
-                  <label class="campo-etiqueta" for="emb-prod-marca">Marca *</label>
-                  <input
-                    id="emb-prod-marca"
-                    type="text"
-                    class="campo-control"
-                    value={{this.prodMarca}}
-                    required
-                    {{on "input" (fn this.updateField "prodMarca")}}
-                  />
-                </div>
-              </div>
-              <div class="fila-formulario tres">
-                <div class="campo-grupo">
-                  <label class="campo-etiqueta" for="emb-prod-cat">Categoría</label>
-                  <input
-                    id="emb-prod-cat"
-                    type="text"
-                    class="campo-control"
-                    value={{this.prodCategoria}}
-                    {{on "input" (fn this.updateField "prodCategoria")}}
-                  />
-                </div>
-                <div class="campo-grupo">
-                  <label class="campo-etiqueta" for="emb-prod-precio">Precio PVP ($) *</label>
-                  <input
-                    id="emb-prod-precio"
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    class="campo-control"
-                    value={{this.prodPrecio}}
-                    required
-                    {{on "input" (fn this.updateField "prodPrecio")}}
-                  />
-                </div>
-                <div class="campo-grupo">
-                  <label class="campo-etiqueta" for="emb-prod-stock">Stock inicial</label>
-                  <input
-                    id="emb-prod-stock"
-                    type="number"
-                    min="0"
-                    class="campo-control"
-                    value={{this.prodStock}}
-                    {{on "input" (fn this.updateField "prodStock")}}
-                  />
-                </div>
-              </div>
-              <div class="campo-grupo">
-                <label class="campo-etiqueta" for="emb-prod-img">Ruta de imagen WebP</label>
-                <div class="u-s-50db1e">
-                  <input
-                    id="emb-prod-img"
-                    type="text"
-                    class="campo-control"
-                    value={{this.prodImagen}}
-                    {{on "input" (fn this.updateField "prodImagen")}}
-                  />
-                  <img
-                    src={{this.currentProdPreviewSrc}}
-                    class="admin-prod-thumb"
-                    width="44"
-                    height="44"
-                    alt="Vista previa de producto"
-                  />
-                </div>
-              </div>
-              <div class="u-s-618605">
-                <button type="submit" class="boton-primario">
-                  {{if this.editingProdId "Guardar cambios" "Crear Producto"}}
-                </button>
-                {{#if this.editingProdId}}
-                  <button
-                    type="button"
-                    class="boton-secundario"
-                    {{on "click" this.resetProductForm}}
-                  >
-                    Cancelar edición
-                  </button>
-                {{/if}}
-              </div>
-            </form>
-          </div>
-
-          <div class="tabla-admin-wrap">
-            <table class="tabla-admin">
-              <thead>
-                <tr>
-                  <th>Producto</th>
-                  <th>Categoría</th>
-                  <th>Precio</th>
-                  <th>Disponible</th>
-                  <th>Acciones</th>
-                </tr>
-              </thead>
-              <tbody>
-                {{#each this.adminProducts as |p|}}
-                  <tr>
-                    <td>
-                      <div class="u-s-54a40d">
-                        <img
-                          src={{assetUrl p.imagen}}
-                          class="admin-prod-thumb"
-                          width="44"
-                          height="44"
-                          loading="lazy"
-                          alt={{p.nombre}}
-                        />
-                        <div>
-                          <strong>{{p.nombre}}</strong>
-                          <div class="u-s-483e42">{{p.marca}}</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td>{{p.categoria}}</td>
-                    <td>{{formatMoney p.precio}}</td>
-                    <td>{{p.stock}}</td>
-                    <td>
-                      <div class="u-s-f8a59a">
-                        <button
-                          type="button"
-                          class="btn-accion-sm"
-                          {{on "click" (fn this.editProduct p)}}
-                        >
-                          Editar
-                        </button>
-                        <button
-                          type="button"
-                          class="btn-accion-sm peligro"
-                          {{on "click" (fn this.deleteProduct p)}}
-                        >
-                          Desactivar
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                {{/each}}
-              </tbody>
-            </table>
-          </div>
-        {{/if}}
-
-        {{#if (isEq this.activeTab "pedidos-admin")}}
-          <div class="caja-formulario u-s-dc2cb2">
-            <h2 class="titulo-seccion-form">Registrar Venta / Reserva Rápida</h2>
-            <form {{on "submit" this.submitQuickSale}}>
-              <div class="fila-formulario">
-                <div class="campo-grupo">
-                  <label class="campo-etiqueta" for="emb-venta-prod">Producto</label>
-                  <select
-                    id="emb-venta-prod"
-                    class="campo-control"
-                    value={{this.ventaProdId}}
-                    {{on "change" (fn this.updateField "ventaProdId")}}
-                  >
-                    {{#each this.adminProducts as |p|}}
-                      <option value={{p.id_producto_db}}>
-                        {{p.nombre}} (Disp: {{p.stock}}) — {{formatMoney p.precio}}
-                      </option>
-                    {{/each}}
-                  </select>
-                </div>
-                <div class="campo-grupo">
-                  <label class="campo-etiqueta" for="emb-venta-qty">Cantidad</label>
-                  <input
-                    id="emb-venta-qty"
-                    type="number"
-                    min="1"
-                    class="campo-control"
-                    value={{this.ventaCantidad}}
-                    {{on "input" (fn this.updateField "ventaCantidad")}}
-                  />
-                </div>
-              </div>
-              <div class="fila-formulario">
-                <div class="campo-grupo">
-                  <label class="campo-etiqueta" for="emb-venta-cli">Cliente</label>
-                  <input
-                    id="emb-venta-cli"
-                    type="text"
-                    class="campo-control"
-                    placeholder="Nombre del cliente"
-                    value={{this.ventaCliente}}
-                    {{on "input" (fn this.updateField "ventaCliente")}}
-                  />
-                </div>
-                <div class="campo-grupo">
-                  <label class="campo-etiqueta" for="emb-venta-est">Estado inicial</label>
-                  <select
-                    id="emb-venta-est"
-                    class="campo-control"
-                    value={{this.ventaEstado}}
-                    {{on "change" (fn this.updateField "ventaEstado")}}
-                  >
-                    <option value="PENDIENTE">PENDIENTE (Reserva temporal)</option>
-                    <option value="PAGADO">PAGADO (Venta directa)</option>
-                  </select>
-                </div>
-              </div>
-              <button type="submit" class="boton-primario">Registrar Pedido</button>
-            </form>
-          </div>
-
-          <div class="tabla-admin-wrap">
-            <table class="tabla-admin">
-              <thead>
-                <tr>
-                  <th>Pedido</th>
-                  <th>Cliente</th>
-                  <th>Estado</th>
-                  <th>Total</th>
-                  <th>Acciones</th>
-                </tr>
-              </thead>
-              <tbody>
-                {{#each this.allOrders as |o|}}
-                  <tr>
-                    <td><strong>{{o.ped_numero}}</strong></td>
-                    <td>{{if o.clienteNombre o.clienteNombre o.userId}}</td>
-                    <td>{{o.estado}}</td>
-                    <td>{{formatMoney o.total}}</td>
-                    <td>
-                      <div class="u-s-f8a59a">
-                        {{#if (isEq o.estado "PENDIENTE")}}
-                          <button
-                            type="button"
-                            class="btn-accion-sm"
-                            {{on "click" (fn this.approveOrder o)}}
-                          >
-                            Aprobar
-                          </button>
-                          <button
-                            type="button"
-                            class="btn-accion-sm peligro"
-                            {{on "click" (fn this.cancelOrder o)}}
-                          >
-                            Cancelar
-                          </button>
-                        {{else}}
-                          <span class="u-s-13954c">Cerrado</span>
-                        {{/if}}
-                      </div>
-                    </td>
-                  </tr>
-                {{/each}}
-              </tbody>
-            </table>
-          </div>
-        {{/if}}
-
-        {{#if (isEq this.activeTab "kardex")}}
-          <div class="caja-formulario u-s-7002f9">
-            <h2 class="titulo-seccion-form">Kárdex y Lotes FEFO</h2>
-            <div class="campo-grupo">
-              <label class="campo-etiqueta" for="emb-kardex-prod">Seleccionar producto</label>
-              <select
-                id="emb-kardex-prod"
-                class="campo-control"
-                value={{this.kardexProdId}}
-                {{on "change" this.onSelectKardexProd}}
+      {{#if this.confirmState}}
+        <div class="admin-modal-backdrop" role="presentation">
+          <div
+            class="admin-modal-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="titulo-confirm-admin"
+          >
+            <div class="admin-modal-header">
+              <h3 id="titulo-confirm-admin" class="u-m-0">{{this.confirmState.title}}</h3>
+              <button
+                type="button"
+                class="btn-accion-sm"
+                aria-label="Cerrar confirmación"
+                {{on "click" this.closeConfirmModal}}
               >
-                {{#each this.adminProducts as |p|}}
-                  <option value={{p.id_producto_db}}>
-                    {{p.nombre}} ({{p.id_producto_db}})
-                  </option>
-                {{/each}}
-              </select>
+                ✕
+              </button>
             </div>
-
-            {{#if this.kardexResumen}}
-              <div class="admin-resumen-grid">
-                <div class="admin-resumen-card">
-                  <span class="admin-resumen-label">Stock Físico</span>
-                  <span class="admin-resumen-value">{{this.kardexResumen.stock_fisico}}</span>
-                </div>
-                <div class="admin-resumen-card por-vencer">
-                  <span class="admin-resumen-label">Reservado</span>
-                  <span class="admin-resumen-value">{{this.kardexResumen.stock_reservado}}</span>
-                </div>
-                <div class="admin-resumen-card vigente">
-                  <span class="admin-resumen-label">Disponible</span>
-                  <span class="admin-resumen-value">{{this.kardexResumen.stock_disponible}}</span>
-                </div>
-              </div>
-            {{/if}}
-
-            <form class="u-s-a81293" {{on "submit" this.submitAjuste}}>
-              <h3 class="u-s-9e8a91">Registrar Ajuste Rápido de Lote</h3>
-              <div class="fila-formulario tres">
-                <div class="campo-grupo">
-                  <label class="campo-etiqueta" for="emb-aj-tipo">Tipo</label>
-                  <select
-                    id="emb-aj-tipo"
-                    class="campo-control"
-                    value={{this.ajusteTipo}}
-                    {{on "change" (fn this.updateField "ajusteTipo")}}
-                  >
-                    <option value="INGRESO">INGRESO (+)</option>
-                    <option value="EGRESO">EGRESO (-)</option>
-                  </select>
-                </div>
-                <div class="campo-grupo">
-                  <label class="campo-etiqueta" for="emb-aj-qty">Cantidad</label>
-                  <input
-                    id="emb-aj-qty"
-                    type="number"
-                    min="1"
-                    class="campo-control"
-                    value={{this.ajusteCantidad}}
-                    {{on "input" (fn this.updateField "ajusteCantidad")}}
-                  />
-                </div>
-                <div class="campo-grupo">
-                  <label class="campo-etiqueta" for="emb-aj-mot">Motivo</label>
-                  <input
-                    id="emb-aj-mot"
-                    type="text"
-                    class="campo-control"
-                    value={{this.ajusteMotivo}}
-                    {{on "input" (fn this.updateField "ajusteMotivo")}}
-                  />
-                </div>
-              </div>
-              <button type="submit" class="boton-primario">Aplicar Ajuste</button>
-            </form>
-          </div>
-
-          <div class="tabla-admin-wrap u-s-7002f9">
-            <table class="tabla-admin">
-              <thead>
-                <tr>
-                  <th>Lote</th>
-                  <th>Caducidad</th>
-                  <th>Stock</th>
-                  <th>Estado</th>
-                </tr>
-              </thead>
-              <tbody>
-                {{#each this.lotesList as |l|}}
-                  <tr>
-                    <td><strong>{{l.lot_numero}}</strong> ({{l.id_lote}})</td>
-                    <td>{{l.lot_fecha_caducidad}}</td>
-                    <td>{{l.lot_stock_actual}}</td>
-                    <td>{{l.lot_estado}}</td>
-                  </tr>
-                {{/each}}
-              </tbody>
-            </table>
-          </div>
-
-          <div class="tabla-admin-wrap">
-            <table class="tabla-admin">
-              <thead>
-                <tr>
-                  <th>Fecha</th>
-                  <th>Tipo</th>
-                  <th>Cantidad</th>
-                  <th>Detalle</th>
-                </tr>
-              </thead>
-              <tbody>
-                {{#each this.kardexMovimientos as |m|}}
-                  <tr>
-                    <td>{{m.fecha}}</td>
-                    <td><span class="kardex-badge">{{m.tipo}}</span></td>
-                    <td>{{m.cantidad}}</td>
-                    <td>{{m.detalle}}</td>
-                  </tr>
-                {{/each}}
-              </tbody>
-            </table>
-          </div>
-        {{/if}}
-
-        {{#if (isEq this.activeTab "tablas")}}
-          <div class="caja-formulario u-s-7002f9">
-            <h2 class="titulo-seccion-form">Explorador de 30 Tablas (Prisma + Supabase)</h2>
-            <div class="campo-grupo">
-              <label class="campo-etiqueta" for="emb-ent-select">Entidad relacional</label>
-              <select
-                id="emb-ent-select"
-                class="campo-control"
-                value={{this.selectedEntitySlug}}
-                {{on "change" this.onSelectEntity}}
+            <p class="u-s-4dea5a">{{this.confirmState.message}}</p>
+            <div class="admin-modal-footer">
+              <button
+                type="button"
+                class="boton-secundario"
+                disabled={{this.isConfirmBusy}}
+                {{on "click" this.closeConfirmModal}}
               >
-                {{#each this.entitiesMeta as |ent|}}
-                  <option value={{ent.slug}}>{{ent.titulo}} ({{ent.slug}})</option>
-                {{/each}}
-              </select>
+                Volver
+              </button>
+              <button
+                type="button"
+                class="{{if this.confirmState.danger 'boton-primario btn-peligro-confirm' 'boton-primario'}}"
+                disabled={{this.isConfirmBusy}}
+                {{on "click" this.acceptConfirmModal}}
+              >
+                {{if this.isConfirmBusy "Procesando..." (if this.confirmState.confirmLabel this.confirmState.confirmLabel "Confirmar")}}
+              </button>
             </div>
           </div>
-
-          <div class="tabla-admin-wrap">
-            <table class="tabla-admin">
-              <thead>
-                <tr>
-                  {{#each this.entityCols as |col|}}
-                    <th>{{col}}</th>
-                  {{/each}}
-                </tr>
-              </thead>
-              <tbody>
-                {{#each this.entityRows as |row|}}
-                  <tr>
-                    {{#each this.entityCols as |col|}}
-                      <td>{{getProp row col}}</td>
-                    {{/each}}
-                  </tr>
-                {{/each}}
-              </tbody>
-            </table>
-          </div>
-        {{/if}}
+        </div>
       {{/if}}
     </div>
   </template>

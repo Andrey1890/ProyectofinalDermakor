@@ -66,6 +66,274 @@ class InventarioRepository {
     return InventarioRepository.#instance;
   }
 
+  async listarComprasConDetalle() {
+    const prisma = this.#db.getPrisma();
+    const [compras, detalles, proveedores, sedes, productos, ordenesEntrada] = await Promise.all([
+      prisma.compras.findMany({ orderBy: { id_compra: "desc" } }),
+      prisma.compraDetalle.findMany(),
+      prisma.proveedores.findMany(),
+      prisma.sedes.findMany(),
+      prisma.productos.findMany(),
+      prisma.ordenesEntrada.findMany()
+    ]);
+
+    const provMap = new Map((Array.isArray(proveedores) ? proveedores : []).map((p) => [trimStr(p.id_proveedor), p]));
+    const sedeMap = new Map((Array.isArray(sedes) ? sedes : []).map((s) => [trimStr(s.id_sede), s]));
+    const prodMap = new Map((Array.isArray(productos) ? productos : []).map((p) => [trimStr(p.id_producto), p]));
+    const oenMap = new Map();
+    for (const o of Array.isArray(ordenesEntrada) ? ordenesEntrada : []) {
+      const idComp = trimStr(o.id_compra);
+      if (idComp && !oenMap.has(idComp)) {
+        oenMap.set(idComp, o);
+      }
+    }
+
+    const detByCompra = new Map();
+    for (const d of Array.isArray(detalles) ? detalles : []) {
+      const idComp = trimStr(d.id_compra);
+      const idProd = trimStr(d.id_producto);
+      if (!idComp) continue;
+      if (!detByCompra.has(idComp)) detByCompra.set(idComp, []);
+      const prod = prodMap.get(idProd);
+      detByCompra.get(idComp).push({
+        id_compra: idComp,
+        id_producto: idProd,
+        producto_nombre: trimStr(prod?.pro_nombre) || idProd,
+        pro_codigo: trimStr(prod?.pro_codigo),
+        cde_cantidad: Number(d.cde_cantidad || 0),
+        cde_costo_unit: toNum(d.cde_costo_unit, 0),
+        cde_subtotal: toNum(d.cde_subtotal, 0)
+      });
+    }
+
+    const rows = (Array.isArray(compras) ? compras : []).map((c) => {
+      const idComp = trimStr(c.id_compra);
+      const idProv = trimStr(c.id_proveedor);
+      const idSede = trimStr(c.id_sede);
+      const prov = provMap.get(idProv);
+      const sede = sedeMap.get(idSede);
+      const oen = oenMap.get(idComp);
+      const lines = detByCompra.get(idComp) || [];
+      return {
+        id_compra: idComp,
+        id_proveedor: idProv,
+        proveedor_nombre: trimStr(prov?.prv_razon_social) || idProv,
+        proveedor_ruc: trimStr(prov?.prv_ruc),
+        id_sede: idSede,
+        sede_nombre: trimStr(sede?.sed_nombre) || idSede,
+        com_numero: trimStr(c.com_numero),
+        com_fecha: c.com_fecha ? new Date(c.com_fecha).toISOString() : null,
+        com_total: toNum(c.com_total, 0),
+        com_estado: trimStr(c.com_estado).toUpperCase(),
+        oen_numero: trimStr(oen?.oen_numero),
+        total_items: lines.length,
+        detalles: lines
+      };
+    });
+
+    rows.sort((a, b) => String(b.id_compra).localeCompare(String(a.id_compra)));
+    return { ok: true, total: rows.length, compras: rows };
+  }
+
+  async #recalcCompraTotal(tx, idCompra) {
+    const lines = await tx.compraDetalle.findMany({ where: { id_compra: idCompra } });
+    const comTotal = (Array.isArray(lines) ? lines : []).reduce(
+      (acc, l) => Number((acc + toNum(l.cde_subtotal, 0)).toFixed(2)),
+      0
+    );
+    await tx.compras.update({
+      where: { id_compra: idCompra },
+      data: { com_total: comTotal }
+    });
+    return comTotal;
+  }
+
+  async actualizarCabeceraCompra(idCompraRaw, payload = {}) {
+    const idCompra = trimStr(idCompraRaw);
+    if (!idCompra) {
+      throw new HttpAppError(400, "id_compra es obligatorio.", "VALIDATION_ID");
+    }
+    const prisma = this.#db.getPrisma();
+    const compra = await prisma.compras.findFirst({ where: { id_compra: idCompra } });
+    if (!compra) {
+      throw new HttpAppError(404, `Compra '${idCompra}' no encontrada.`, "COMPRA_NOT_FOUND");
+    }
+    if (trimStr(compra.com_estado).toUpperCase() !== "PENDIENTE") {
+      throw new HttpAppError(409, "Solo se pueden editar compras en estado PENDIENTE.", "COMPRA_INVALID_STATE");
+    }
+
+    const patchData = {};
+    if (payload.id_proveedor) {
+      const idProv = trimStr(payload.id_proveedor);
+      const prov = await prisma.proveedores.findFirst({ where: { id_proveedor: idProv } });
+      if (!prov) {
+        throw new HttpAppError(404, `Proveedor '${idProv}' no existe.`, "PROVEEDOR_NOT_FOUND");
+      }
+      patchData.id_proveedor = idProv;
+    }
+    if (payload.id_sede) {
+      const idSede = trimStr(payload.id_sede);
+      const sede = await prisma.sedes.findFirst({ where: { id_sede: idSede } });
+      if (!sede) {
+        throw new HttpAppError(404, `Sede '${idSede}' no existe.`, "SEDE_NOT_FOUND");
+      }
+      patchData.id_sede = idSede;
+    }
+    if (payload.com_numero && trimStr(payload.com_numero)) {
+      patchData.com_numero = trimStr(payload.com_numero).slice(0, 15);
+    }
+
+    if (Object.keys(patchData).length === 0) {
+      throw new HttpAppError(400, "Debe enviar al menos un campo valido para actualizar la cabecera.", "VALIDATION_EMPTY_PATCH");
+    }
+
+    await prisma.compras.update({ where: { id_compra: idCompra }, data: patchData });
+    const all = await this.listarComprasConDetalle();
+    return all.compras.find((c) => c.id_compra === idCompra);
+  }
+
+  async agregarDetalleCompra(idCompraRaw, payload = {}) {
+    const idCompra = trimStr(idCompraRaw);
+    const idProducto = trimStr(payload.id_producto);
+    const cantidad = Number.parseInt(String(payload.cantidad ?? ""), 10);
+    const costoUnit = Number(payload.costo_unit ?? payload.costo ?? NaN);
+
+    if (!idCompra || !idProducto) {
+      throw new HttpAppError(400, "id_compra e id_producto son obligatorios.", "VALIDATION_REQUIRED");
+    }
+    if (!Number.isInteger(cantidad) || cantidad <= 0) {
+      throw new HttpAppError(400, "La cantidad debe ser un entero > 0.", "VALIDATION_QTY");
+    }
+    if (!Number.isFinite(costoUnit) || costoUnit < 0) {
+      throw new HttpAppError(400, "El costo unitario debe ser >= 0.", "VALIDATION_COST");
+    }
+
+    const prisma = this.#db.getPrisma();
+    const [compra, prod] = await Promise.all([
+      prisma.compras.findFirst({ where: { id_compra: idCompra } }),
+      prisma.productos.findFirst({ where: { id_producto: idProducto } })
+    ]);
+    if (!compra) {
+      throw new HttpAppError(404, `Compra '${idCompra}' no encontrada.`, "COMPRA_NOT_FOUND");
+    }
+    if (trimStr(compra.com_estado).toUpperCase() !== "PENDIENTE") {
+      throw new HttpAppError(409, "Solo se puede agregar detalle a compras PENDIENTE.", "COMPRA_INVALID_STATE");
+    }
+    if (!prod) {
+      throw new HttpAppError(404, `Producto '${idProducto}' no encontrado.`, "PRODUCT_NOT_FOUND");
+    }
+
+    await this.#db.withTransaction(async (tx) => {
+      const existingLine = await tx.compraDetalle.findFirst({
+        where: { id_compra: idCompra, id_producto: idProducto }
+      });
+      if (existingLine) {
+        const newQty = Number(existingLine.cde_cantidad || 0) + cantidad;
+        const unit = Number(costoUnit.toFixed(2));
+        const newSub = Number((newQty * unit).toFixed(2));
+        await tx.compraDetalle.updateMany({
+          where: { id_compra: idCompra, id_producto: idProducto },
+          data: {
+            cde_cantidad: newQty,
+            cde_costo_unit: unit,
+            cde_subtotal: newSub
+          }
+        });
+      } else {
+        const unit = Number(costoUnit.toFixed(2));
+        await tx.compraDetalle.create({
+          data: {
+            id_compra: idCompra,
+            id_producto: idProducto,
+            cde_cantidad: cantidad,
+            cde_costo_unit: unit,
+            cde_subtotal: Number((cantidad * unit).toFixed(2))
+          }
+        });
+      }
+      await this.#recalcCompraTotal(tx, idCompra);
+    });
+
+    const all = await this.listarComprasConDetalle();
+    return all.compras.find((c) => c.id_compra === idCompra);
+  }
+
+  async actualizarDetalleCompra(idCompraRaw, idProductoRaw, payload = {}) {
+    const idCompra = trimStr(idCompraRaw);
+    const idProducto = trimStr(idProductoRaw);
+    const cantidad = Number.parseInt(String(payload.cantidad ?? ""), 10);
+    const costoUnit = Number(payload.costo_unit ?? payload.costo ?? NaN);
+
+    if (!Number.isInteger(cantidad) || cantidad <= 0) {
+      throw new HttpAppError(400, "La cantidad debe ser un entero > 0.", "VALIDATION_QTY");
+    }
+    if (!Number.isFinite(costoUnit) || costoUnit < 0) {
+      throw new HttpAppError(400, "El costo unitario debe ser >= 0.", "VALIDATION_COST");
+    }
+
+    const prisma = this.#db.getPrisma();
+    const compra = await prisma.compras.findFirst({ where: { id_compra: idCompra } });
+    if (!compra) {
+      throw new HttpAppError(404, `Compra '${idCompra}' no encontrada.`, "COMPRA_NOT_FOUND");
+    }
+    if (trimStr(compra.com_estado).toUpperCase() !== "PENDIENTE") {
+      throw new HttpAppError(409, "Solo se puede editar detalle de compras PENDIENTE.", "COMPRA_INVALID_STATE");
+    }
+
+    await this.#db.withTransaction(async (tx) => {
+      const unit = Number(costoUnit.toFixed(2));
+      const res = await tx.compraDetalle.updateMany({
+        where: { id_compra: idCompra, id_producto: idProducto },
+        data: {
+          cde_cantidad: cantidad,
+          cde_costo_unit: unit,
+          cde_subtotal: Number((cantidad * unit).toFixed(2))
+        }
+      });
+      if (!res || res.count === 0) {
+        throw new HttpAppError(404, `Detalle para '${idProducto}' no encontrado en '${idCompra}'.`, "DETAIL_NOT_FOUND");
+      }
+      await this.#recalcCompraTotal(tx, idCompra);
+    });
+
+    const all = await this.listarComprasConDetalle();
+    return all.compras.find((c) => c.id_compra === idCompra);
+  }
+
+  async eliminarDetalleCompra(idCompraRaw, idProductoRaw) {
+    const idCompra = trimStr(idCompraRaw);
+    const idProducto = trimStr(idProductoRaw);
+    const prisma = this.#db.getPrisma();
+    const compra = await prisma.compras.findFirst({ where: { id_compra: idCompra } });
+    if (!compra) {
+      throw new HttpAppError(404, `Compra '${idCompra}' no encontrada.`, "COMPRA_NOT_FOUND");
+    }
+    if (trimStr(compra.com_estado).toUpperCase() !== "PENDIENTE") {
+      throw new HttpAppError(409, "Solo se puede eliminar detalle de compras PENDIENTE.", "COMPRA_INVALID_STATE");
+    }
+
+    await this.#db.withTransaction(async (tx) => {
+      const currentLines = await tx.compraDetalle.findMany({ where: { id_compra: idCompra } });
+      if (!Array.isArray(currentLines) || currentLines.length <= 1) {
+        throw new HttpAppError(
+          400,
+          "Una orden de compra debe conservar al menos una linea; anula la compra si deseas cancelarla.",
+          "VALIDATION_MIN_LINES"
+        );
+      }
+      const res = await tx.compraDetalle.deleteMany({
+        where: { id_compra: idCompra, id_producto: idProducto }
+      });
+      if (!res || res.count === 0) {
+        throw new HttpAppError(404, `Detalle para '${idProducto}' no encontrado en '${idCompra}'.`, "DETAIL_NOT_FOUND");
+      }
+      await this.#recalcCompraTotal(tx, idCompra);
+    });
+
+    const all = await this.listarComprasConDetalle();
+    return all.compras.find((c) => c.id_compra === idCompra);
+  }
+
   async crearCompra(payload = {}) {
     const idProveedor = trimStr(payload.id_proveedor);
     const idSede = trimStr(payload.id_sede);

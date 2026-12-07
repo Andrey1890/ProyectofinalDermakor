@@ -90,6 +90,36 @@ async function cancelarPedido(req, res, next) {
   }
 }
 
+async function agregarDetallePedido(req, res, next) {
+  try {
+    const pedidoRepo = ModelFactory.getRepository("pedido");
+    const pedido = await pedidoRepo.agregarDetallePedido(req.params.id, req.body || {});
+    return res.status(201).json({ ok: true, pedido });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function actualizarDetallePedido(req, res, next) {
+  try {
+    const pedidoRepo = ModelFactory.getRepository("pedido");
+    const pedido = await pedidoRepo.actualizarDetallePedido(req.params.id, req.params.idProducto, req.body || {});
+    return res.status(200).json({ ok: true, pedido });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function eliminarDetallePedido(req, res, next) {
+  try {
+    const pedidoRepo = ModelFactory.getRepository("pedido");
+    const pedido = await pedidoRepo.eliminarDetallePedido(req.params.id, req.params.idProducto);
+    return res.status(200).json({ ok: true, pedido });
+  } catch (error) {
+    return next(error);
+  }
+}
+
 module.exports = {
   ...baseCrud,
   listarPedidos,
@@ -97,5 +127,8 @@ module.exports = {
   obtenerPedidoPorId,
   procesarCheckout,
   aprobarPedido,
-  cancelarPedido
+  cancelarPedido,
+  agregarDetallePedido,
+  actualizarDetallePedido,
+  eliminarDetallePedido
 };

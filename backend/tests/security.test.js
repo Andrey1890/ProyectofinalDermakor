@@ -5,6 +5,7 @@ process.env.JWT_SECRET = process.env.JWT_SECRET || "unit_test_jwt_secret_2026";
 process.env.NODE_ENV = "test";
 
 const { SanitizeChainHandler } = require("../src/middlewares/sanitize.middleware");
+const { ProductoBodyHandler, validateIdMiddleware } = require("../src/middlewares/validate.middleware");
 const {
   hashPasswordBcrypt,
   verifyPassword,
@@ -117,4 +118,35 @@ test("JWT Auth y RBAC protegen endpoints administrativos contra usuarios sin rol
     allowed = true;
   });
   assert.equal(allowed, true);
+});
+
+test("ProductoBodyHandler rechaza caracteres UTF-8 corruptos (mojibake) y valida precio positivo", () => {
+  const handler = new ProductoBodyHandler({ partial: false });
+  assert.throws(
+    () =>
+      handler.process(
+        { body: { nombre: "S\uFFFDrum Bio-Retinol", precio: 48 } },
+        createMockRes(),
+        () => {}
+      ),
+    (err) => err.statusCode === 400 && err.code === "VALIDATION_UTF8"
+  );
+
+  let passed = false;
+  handler.process(
+    { body: { nombre: "Sérum Bio-Retinol Liposomado 50ml", precio: 48, stock: 12 } },
+    createMockRes(),
+    () => {
+      passed = true;
+    }
+  );
+  assert.equal(passed, true);
+});
+
+test("validateIdMiddleware acepta claves compuestas de detalle (COM0000001:PRD0000001)", () => {
+  let ok = false;
+  validateIdMiddleware({ params: { id: "COM0000001:PRD0000001" } }, createMockRes(), (err) => {
+    if (!err) ok = true;
+  });
+  assert.equal(ok, true);
 });

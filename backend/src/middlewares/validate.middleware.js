@@ -225,6 +225,16 @@ class ProductoBodyHandler extends BaseChainHandler {
 
   process(req, res, next) {
     const body = req.body || {};
+    for (const textField of ["nombre", "descripcion", "subtitulo", "marca", "categoria"]) {
+      if (typeof body[textField] === "string" && body[textField].includes("\uFFFD")) {
+        throw new HttpAppError(
+          400,
+          `El campo '${textField}' contiene caracteres UTF-8 corruptos (\\uFFFD).`,
+          "VALIDATION_UTF8",
+          { field: textField }
+        );
+      }
+    }
     if (body.precio !== undefined) {
       const precio = Number(body.precio);
       if (!Number.isFinite(precio) || precio <= 0) {

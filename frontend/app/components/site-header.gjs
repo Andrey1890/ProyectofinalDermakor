@@ -11,29 +11,40 @@ export default class SiteHeader extends Component {
   @service router;
 
   @tracked searchText = '';
-  _debounceTimer = null;
 
   handleSearchInput = (event) => {
     const val = event.target.value;
     this.searchText = val;
+    const route = this.router.currentRouteName;
+    // Solo limpiar automáticamente si el usuario vacía el campo estando en catálogo
+    if (
+      val.trim() === '' &&
+      (route === 'catalogo' ||
+        route === 'uso-en-casa' ||
+        route === 'profesional')
+    ) {
+      this.router.transitionTo(route, {
+        queryParams: { q: undefined, page: 1 },
+      });
+    }
+  };
+
+  clearSearch = () => {
+    this.searchText = '';
     const route = this.router.currentRouteName;
     if (
       route === 'catalogo' ||
       route === 'uso-en-casa' ||
       route === 'profesional'
     ) {
-      if (this._debounceTimer) window.clearTimeout(this._debounceTimer);
-      this._debounceTimer = window.setTimeout(() => {
-        this.router.transitionTo(route, {
-          queryParams: { q: val.trim() || undefined, page: 1 },
-        });
-      }, 250);
+      this.router.transitionTo(route, {
+        queryParams: { q: undefined, page: 1 },
+      });
     }
   };
 
   submitSearch = (event) => {
     event.preventDefault();
-    if (this._debounceTimer) window.clearTimeout(this._debounceTimer);
     const q = this.searchText.trim();
     const route = this.router.currentRouteName;
     const targetRoute =
@@ -41,14 +52,13 @@ export default class SiteHeader extends Component {
     this.router.transitionTo(targetRoute, {
       queryParams: { q: q || undefined, page: 1 },
     });
-  };
-
-  willDestroy() {
-    super.willDestroy();
-    if (this._debounceTimer) {
-      window.clearTimeout(this._debounceTimer);
+    if (typeof document !== 'undefined') {
+      window.setTimeout(() => {
+        const el = document.getElementById('catalogo-resultados');
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 120);
     }
-  }
+  };
 
   <template>
     <header class="encabezado-sitio">
@@ -68,9 +78,9 @@ export default class SiteHeader extends Component {
             <div id="widget-usuario-header">
               {{#if this.auth.isAuthenticated}}
                 <div class="usuario-logeado-badge">
-                  <span>👤 {{this.auth.displayName}}</span>
+                  <span class="usuario-nombre-header">👤 {{this.auth.displayName}}</span>
                   {{#if this.auth.isAdmin}}
-                    <span class="badge-rol-usuario badge-rol-admin">Administrador</span>
+                    <span class="badge-rol-usuario badge-rol-admin">Admin</span>
                     <LinkTo @route="admin" class="boton-panel-admin">⚙️ Gestión</LinkTo>
                   {{else}}
                     <span class="badge-rol-usuario badge-rol-user">Cliente</span>
@@ -79,6 +89,7 @@ export default class SiteHeader extends Component {
                   <button
                     type="button"
                     class="btn-cerrar-sesion"
+                    aria-label="Cerrar sesión"
                     {{on "click" this.auth.logout}}
                   >
                     Cerrar sesión
@@ -115,10 +126,23 @@ export default class SiteHeader extends Component {
               id="input-busqueda-global"
               class="campo-busqueda"
               value={{this.searchText}}
-              placeholder="Nombre, línea o tipo de producto (ej: ExoFace, Ácido Hialurónico...)"
+              placeholder="Escribe el nombre o línea (ej: ExoFace, Ácido Hialurónico) y pulsa Buscar..."
               {{on "input" this.handleSearchInput}}
             />
-            <button type="submit" id="btn-buscar" class="boton-buscar">Buscar</button>
+            {{#if this.searchText}}
+              <button
+                type="button"
+                id="btn-limpiar-busqueda"
+                class="boton-limpiar-busqueda"
+                aria-label="Limpiar búsqueda"
+                {{on "click" this.clearSearch}}
+              >
+                ✕ Limpiar
+              </button>
+            {{/if}}
+            <button type="submit" id="btn-buscar" class="boton-buscar">
+              🔍 Buscar
+            </button>
           </form>
         </div>
       </div>

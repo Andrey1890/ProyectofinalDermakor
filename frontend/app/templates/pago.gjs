@@ -21,11 +21,11 @@ import { formatMoney } from 'dermakor-ember/utils/dermakor';
       </div>
     {{/if}}
 
-    <form class="layout-checkout-grid" {{on "submit" @controller.submitPayment}}>
+    <form class="layout-checkout-grid" novalidate {{on "submit" @controller.submitPayment}}>
       <div class="caja-formulario">
         <h2 class="titulo-seccion-form">Tarjeta de Crédito o Débito</h2>
         <p class="u-s-1bdda8">
-          Tus datos de tarjeta se validan únicamente en memoria y nunca se almacenan
+          Tus datos de tarjeta se validan con máscara numérica estricta en memoria y nunca se almacenan
           en el navegador ni en la base de datos.
         </p>
 
@@ -34,29 +34,50 @@ import { formatMoney } from 'dermakor-ember/utils/dermakor';
           <input
             id="pg-titular"
             type="text"
-            class="campo-control"
+            class="campo-control {{if @controller.fieldErrors.titular 'campo-invalido'}}"
             autocomplete="cc-name"
             placeholder="MARIA FERNANDEZ"
             value={{@controller.titular}}
+            aria-invalid={{if @controller.fieldErrors.titular "true" "false"}}
+            aria-describedby={{if @controller.fieldErrors.titular "pg-err-titular"}}
             required
             {{on "input" (fn @controller.updateField "titular")}}
           />
+          {{#if @controller.fieldErrors.titular}}
+            <span id="pg-err-titular" class="campo-error-inline" role="alert">
+              {{@controller.fieldErrors.titular}}
+            </span>
+          {{/if}}
         </div>
 
         <div class="campo-grupo">
-          <label class="campo-etiqueta" for="pg-num">Número de tarjeta *</label>
+          <div class="campo-label-row">
+            <label class="campo-etiqueta" for="pg-num">Número de tarjeta (solo dígitos) *</label>
+            {{#if @controller.cardBrand}}
+              <span class="badge-tarjeta-marca">{{@controller.cardBrand}}</span>
+            {{/if}}
+          </div>
           <input
             id="pg-num"
             type="text"
-            class="campo-control"
+            class="campo-control {{if @controller.fieldErrors.numeroTarjeta 'campo-invalido'}}"
             autocomplete="cc-number"
             inputmode="numeric"
+            pattern="[0-9 ]*"
             maxlength="19"
             placeholder="4532 1488 0343 6467"
             value={{@controller.numeroTarjeta}}
+            aria-invalid={{if @controller.fieldErrors.numeroTarjeta "true" "false"}}
+            aria-describedby={{if @controller.fieldErrors.numeroTarjeta "pg-err-num"}}
             required
+            {{on "keydown" @controller.handleNumericKeydown}}
             {{on "input" (fn @controller.updateField "numeroTarjeta")}}
           />
+          {{#if @controller.fieldErrors.numeroTarjeta}}
+            <span id="pg-err-num" class="campo-error-inline" role="alert">
+              {{@controller.fieldErrors.numeroTarjeta}}
+            </span>
+          {{/if}}
         </div>
 
         <div class="fila-formulario">
@@ -65,29 +86,47 @@ import { formatMoney } from 'dermakor-ember/utils/dermakor';
             <input
               id="pg-exp"
               type="text"
-              class="campo-control"
+              class="campo-control {{if @controller.fieldErrors.expiracion 'campo-invalido'}}"
               autocomplete="cc-exp"
+              inputmode="numeric"
+              pattern="[0-9/]*"
               maxlength="5"
               placeholder="12/28"
               value={{@controller.expiracion}}
+              aria-invalid={{if @controller.fieldErrors.expiracion "true" "false"}}
+              aria-describedby={{if @controller.fieldErrors.expiracion "pg-err-exp"}}
               required
+              {{on "keydown" @controller.handleNumericKeydown}}
               {{on "input" (fn @controller.updateField "expiracion")}}
             />
+            {{#if @controller.fieldErrors.expiracion}}
+              <span id="pg-err-exp" class="campo-error-inline" role="alert">
+                {{@controller.fieldErrors.expiracion}}
+              </span>
+            {{/if}}
           </div>
           <div class="campo-grupo">
             <label class="campo-etiqueta" for="pg-cvv">Código de seguridad (CVV) *</label>
             <input
               id="pg-cvv"
               type="password"
-              class="campo-control"
+              class="campo-control {{if @controller.fieldErrors.cvv 'campo-invalido'}}"
               autocomplete="cc-csc"
               inputmode="numeric"
+              pattern="[0-9]*"
               maxlength="4"
               placeholder="123"
               value={{@controller.cvv}}
+              aria-describedby={{if @controller.fieldErrors.cvv "pg-err-cvv"}}
               required
+              {{on "keydown" @controller.handleNumericKeydown}}
               {{on "input" (fn @controller.updateField "cvv")}}
             />
+            {{#if @controller.fieldErrors.cvv}}
+              <span id="pg-err-cvv" class="campo-error-inline" role="alert">
+                {{@controller.fieldErrors.cvv}}
+              </span>
+            {{/if}}
           </div>
         </div>
       </div>

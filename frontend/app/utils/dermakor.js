@@ -111,3 +111,52 @@ export function isValidPhone(value) {
   const digits = String(value || '').replace(/[\s\-()]/g, '');
   return /^\d{9,10}$/.test(digits);
 }
+
+export function formatCardNumber(raw) {
+  const digits = String(raw || '')
+    .replace(/\D/g, '')
+    .slice(0, 16);
+  return digits.replace(/(.{4})(?=.)/g, '$1 ');
+}
+
+export function formatCardExpiry(raw) {
+  let digits = String(raw || '')
+    .replace(/\D/g, '')
+    .slice(0, 4);
+  if (digits.length === 1 && Number(digits) > 1) {
+    digits = `0${digits}`;
+  }
+  if (digits.length >= 2) {
+    const mm = Number.parseInt(digits.slice(0, 2), 10);
+    if (mm === 0) {
+      digits = `01${digits.slice(2)}`;
+    } else if (mm > 12) {
+      digits = `12${digits.slice(2)}`;
+    }
+  }
+  if (digits.length <= 2) {
+    return digits;
+  }
+  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}`;
+}
+
+export function formatCardCvv(raw) {
+  return String(raw || '')
+    .replace(/\D/g, '')
+    .slice(0, 4);
+}
+
+export function formatCardHolder(raw) {
+  return String(raw || '')
+    .replace(/[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ' -]/g, '')
+    .replace(/\s{2,}/g, ' ');
+}
+
+export function detectCardBrand(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (/^4/.test(digits)) return 'Visa';
+  if (/^(5[1-5]|2[2-7])/.test(digits)) return 'Mastercard';
+  if (/^3[47]/.test(digits)) return 'Amex';
+  return '';
+}

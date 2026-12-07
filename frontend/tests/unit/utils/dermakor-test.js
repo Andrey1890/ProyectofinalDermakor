@@ -3,6 +3,11 @@ import {
   assetUrl,
   buildWebpSrcset,
   decodeJwtPayload,
+  detectCardBrand,
+  formatCardCvv,
+  formatCardExpiry,
+  formatCardHolder,
+  formatCardNumber,
   formatMoney,
   isJwtExpired,
   isValidEcuadorId,
@@ -88,5 +93,22 @@ module('Unit | Utility | dermakor', function () {
       buildWebpSrcset('images/01_exoface.webp').includes('01_exoface-400.webp 400w')
     );
     assert.ok(assetUrl('/images/hero_dermakor.webp').endsWith('images/hero_dermakor.webp'));
+  });
+
+  test('card formatting helpers strip letters/symbols and apply strict masks', function (assert) {
+    assert.strictEqual(
+      formatCardNumber('4532abc1488!@#0343xyz646799'),
+      '4532 1488 0343 6467'
+    );
+    assert.strictEqual(formatCardExpiry('1a2b/2c8d'), '12/28');
+    assert.strictEqual(formatCardExpiry('9'), '09');
+    assert.strictEqual(formatCardCvv('12ab345'), '1234');
+    assert.strictEqual(
+      formatCardHolder('María123 Fernández!@#'),
+      'María Fernández'
+    );
+    assert.strictEqual(detectCardBrand('4532 1488'), 'Visa');
+    assert.strictEqual(detectCardBrand('5412 7500'), 'Mastercard');
+    assert.strictEqual(detectCardBrand('3782 8224'), 'Amex');
   });
 });

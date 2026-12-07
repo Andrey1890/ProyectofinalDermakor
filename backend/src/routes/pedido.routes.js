@@ -4,9 +4,10 @@ const { loggerMiddleware } = require("../middlewares/logger.middleware");
 const { sanitizeMiddleware } = require("../middlewares/sanitize.middleware");
 const { paginationMiddleware } = require("../middlewares/pagination.middleware");
 const { authenticateJwt, authorizeRoles } = require("../middlewares/auth.middleware");
-const { validateCheckoutChain, validateIdMiddleware } = require("../middlewares/validate.middleware");
+const { validateCheckoutChain, validateIdMiddleware, ValidateIdHandler } = require("../middlewares/validate.middleware");
 
 const router = express.Router();
+const validateProductoParam = new ValidateIdHandler("idProducto").toMiddleware();
 
 // Ruta especifica del usuario autenticado (debe declararse antes de /:id)
 router.get(
@@ -51,6 +52,24 @@ router.post(
   "/:id/cancelar",
   [loggerMiddleware, sanitizeMiddleware, authenticateJwt, authorizeRoles("admin"), validateIdMiddleware],
   pedidoController.cancelarPedido
+);
+
+router.post(
+  "/:id/detalle",
+  [loggerMiddleware, sanitizeMiddleware, authenticateJwt, authorizeRoles("admin"), validateIdMiddleware],
+  pedidoController.agregarDetallePedido
+);
+
+router.put(
+  "/:id/detalle/:idProducto",
+  [loggerMiddleware, sanitizeMiddleware, authenticateJwt, authorizeRoles("admin"), validateIdMiddleware, validateProductoParam],
+  pedidoController.actualizarDetallePedido
+);
+
+router.delete(
+  "/:id/detalle/:idProducto",
+  [loggerMiddleware, sanitizeMiddleware, authenticateJwt, authorizeRoles("admin"), validateIdMiddleware, validateProductoParam],
+  pedidoController.eliminarDetallePedido
 );
 
 router.put(
