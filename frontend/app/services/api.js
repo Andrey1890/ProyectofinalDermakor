@@ -50,7 +50,6 @@ export default class ApiService extends Service {
 
     let response;
     try {
-      // eslint-disable-next-line warp-drive/no-external-request-patterns
       response = await fetch(this.buildUrl(endpoint), {
         method,
         headers,

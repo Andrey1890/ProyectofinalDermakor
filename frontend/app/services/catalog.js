@@ -161,7 +161,6 @@ export default class CatalogService extends Service {
 
   async _loadLocalFallback() {
     try {
-      // eslint-disable-next-line warp-drive/no-external-request-patterns
       const resp = await fetch(assetUrl('data/productos.json'));
       if (!resp.ok) return [];
       const data = await resp.json();

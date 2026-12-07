@@ -7,6 +7,9 @@ export default defineConfig(({ command }) => ({
     command === 'build'
       ? process.env.EMBER_BASE_URL || '/ProyectofinalDermakor/'
       : '/',
+  build: {
+    sourcemap: 'hidden',
+  },
   plugins: [
     classicEmberSupport(),
     ember(),
