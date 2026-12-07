@@ -11,7 +11,12 @@ import {
 } from 'dermakor-ember/utils/dermakor';
 
 function isEq(a, b) {
-  return a === b;
+  return String(a ?? '') === String(b ?? '');
+}
+
+function draftQtyVal(drafts, idProd, fallback) {
+  if (drafts && drafts[idProd] !== undefined) return drafts[idProd];
+  return String(fallback ?? 1);
 }
 
 function isCanCancel(estado) {
@@ -64,6 +69,7 @@ export default class OrdersMasterDetail extends Component {
   @tracked ventaSedeId = 'SED0000001';
   @tracked ventaEstado = 'PAGADO';
   @tracked newLines = [];
+  @tracked linesTick = 0;
 
   constructor() {
     super(...arguments);
@@ -108,15 +114,8 @@ export default class OrdersMasterDetail extends Component {
     return this.selectedOrder?.estado === 'PENDIENTE';
   }
 
-  get selectedOrderLines() {
-    if (!this.selectedOrder) return [];
-    return (this.selectedOrder.detalles || []).map((d) => ({
-      ...d,
-      draftQty: this.lineQtyDrafts[d.id_producto] ?? String(d.cantidad || 1),
-    }));
-  }
-
   get newOrderTotals() {
+    void this.linesTick;
     let sub = 0;
     for (const l of this.newLines) {
       const prod = (this.args.products || []).find(
@@ -450,9 +449,18 @@ export default class OrdersMasterDetail extends Component {
   };
 
   updateNewOrderLine = (uid, field, event) => {
-    this.newLines = this.newLines.map((l) =>
-      l.uid === uid ? { ...l, [field]: event.target.value } : l
-    );
+    const val = event.target.value;
+    if (field === 'id_producto') {
+      this.newLines = this.newLines.map((l) =>
+        l.uid === uid ? { ...l, id_producto: val } : l
+      );
+      return;
+    }
+    const line = this.newLines.find((l) => l.uid === uid);
+    if (line) {
+      line[field] = val;
+      this.linesTick += 1;
+    }
   };
 
   submitCreateOrder = async (event) => {
@@ -766,7 +774,7 @@ export default class OrdersMasterDetail extends Component {
                     {{on "change" (fn this.updateField "editSedeId")}}
                   >
                     {{#each this.sedes as |s|}}
-                      <option value={{s.id_sede}}>{{s.sed_nombre}}</option>
+                      <option value={{s.id_sede}} selected={{isEq s.id_sede this.editSedeId}}>{{s.sed_nombre}}</option>
                     {{/each}}
                   </select>
                 </div>
@@ -800,7 +808,7 @@ export default class OrdersMasterDetail extends Component {
                 </tr>
               </thead>
               <tbody>
-                {{#each this.selectedOrderLines as |line|}}
+                {{#each this.selectedOrder.detalles key="id_producto" as |line|}}
                   <tr>
                     <td>
                       <strong>{{line.productoNombre}}</strong>
@@ -815,7 +823,7 @@ export default class OrdersMasterDetail extends Component {
                           type="number"
                           min="1"
                           class="campo-control input-compact"
-                          value={{line.draftQty}}
+                          value={{draftQtyVal this.lineQtyDrafts line.id_producto line.cantidad}}
                           {{on "input" (fn this.updateLineQtyDraft line.id_producto)}}
                         />
                       {{else}}
@@ -862,7 +870,7 @@ export default class OrdersMasterDetail extends Component {
                     {{on "change" (fn this.updateField "addProdId")}}
                   >
                     {{#each @products as |p|}}
-                      <option value={{p.id_producto_db}}>
+                      <option value={{p.id_producto_db}} selected={{isEq p.id_producto_db this.addProdId}}>
                         {{p.nombre}} (Disp: {{p.stock}}) — {{formatMoney p.precio}}
                       </option>
                     {{/each}}
@@ -929,9 +937,9 @@ export default class OrdersMasterDetail extends Component {
                   value={{this.selectedClienteId}}
                   {{on "change" this.onPickExistingClient}}
                 >
-                  <option value="">— Ingresar nuevo cliente manualmente —</option>
+                  <option value="" selected={{isEq "" this.selectedClienteId}}>— Ingresar nuevo cliente manualmente —</option>
                   {{#each this.clientes as |c|}}
-                    <option value={{c.id_cliente}}>
+                    <option value={{c.id_cliente}} selected={{isEq c.id_cliente this.selectedClienteId}}>
                       {{c.cli_nombres}} {{c.cli_apellidos}} — CI/RUC: {{c.cli_ci_ruc}}
                     </option>
                   {{/each}}
@@ -1014,7 +1022,7 @@ export default class OrdersMasterDetail extends Component {
                     {{on "change" (fn this.updateField "ventaSedeId")}}
                   >
                     {{#each this.sedes as |s|}}
-                      <option value={{s.id_sede}}>{{s.sed_nombre}}</option>
+                      <option value={{s.id_sede}} selected={{isEq s.id_sede this.ventaSedeId}}>{{s.sed_nombre}}</option>
                     {{/each}}
                   </select>
                 </div>
@@ -1026,8 +1034,8 @@ export default class OrdersMasterDetail extends Component {
                     value={{this.ventaEstado}}
                     {{on "change" (fn this.updateField "ventaEstado")}}
                   >
-                    <option value="PAGADO">PAGADO (Venta directa publicada + Factura SRI)</option>
-                    <option value="PENDIENTE">PENDIENTE (Reserva editable en bodega)</option>
+                    <option value="PAGADO" selected={{isEq "PAGADO" this.ventaEstado}}>PAGADO (Venta directa publicada + Factura SRI)</option>
+                    <option value="PENDIENTE" selected={{isEq "PENDIENTE" this.ventaEstado}}>PENDIENTE (Reserva editable en bodega)</option>
                   </select>
                 </div>
               </div>
@@ -1043,7 +1051,7 @@ export default class OrdersMasterDetail extends Component {
                 </button>
               </div>
 
-              {{#each this.newLines as |line idx|}}
+              {{#each this.newLines key="uid" as |line idx|}}
                 <div class="linea-dinamica-row">
                   <div>
                     <label for="nped-p-{{idx}}" class="sr-only">Producto</label>
@@ -1054,7 +1062,7 @@ export default class OrdersMasterDetail extends Component {
                       {{on "change" (fn this.updateNewOrderLine line.uid "id_producto")}}
                     >
                       {{#each @products as |p|}}
-                        <option value={{p.id_producto_db}}>
+                        <option value={{p.id_producto_db}} selected={{isEq p.id_producto_db line.id_producto}}>
                           {{p.nombre}} (Disp: {{p.stock}}) — {{formatMoney p.precio}}
                         </option>
                       {{/each}}

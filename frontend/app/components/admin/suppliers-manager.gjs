@@ -5,6 +5,10 @@ import { on } from '@ember/modifier';
 import { fn } from '@ember/helper';
 import { sanitizeInput } from 'dermakor-ember/utils/dermakor';
 
+function isEq(a, b) {
+  return String(a ?? '') === String(b ?? '');
+}
+
 export default class SuppliersManager extends Component {
   @service api;
 
@@ -386,7 +390,7 @@ export default class SuppliersManager extends Component {
                     {{on "change" (fn this.updateField "idCiudad")}}
                   >
                     {{#each this.ciudades as |c|}}
-                      <option value={{c.id_ciudad}}>{{c.ciu_nombre}}</option>
+                      <option value={{c.id_ciudad}} selected={{isEq c.id_ciudad this.idCiudad}}>{{c.ciu_nombre}}</option>
                     {{/each}}
                   </select>
                 </div>

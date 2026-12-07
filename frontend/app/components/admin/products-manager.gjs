@@ -24,12 +24,17 @@ const CATEGORIES = [
 
 const WEBP_PRESETS = [
   { label: 'ExoFace Exosomas Facial', path: 'images/01_exoface.webp' },
-  { label: 'ExoHair Exosomas Capilar', path: 'images/02_exohair.webp' },
-  { label: 'Hialuclar Sérum', path: 'images/03_hialuclar.webp' },
-  { label: 'Dermaclar Vitamina C', path: 'images/04_vitamina_c.webp' },
-  { label: 'Protector Solar SPF 50+', path: 'images/05_protector_solar.webp' },
-  { label: 'Gel Reductor Corporal', path: 'images/06_gel_reductor.webp' },
+  { label: 'ExoLumine Despigmentante', path: 'images/02_exolumine.webp' },
+  { label: 'ExoBlemish Seborregulador', path: 'images/03_exoblemish.webp' },
+  { label: 'ExoHair Exosomas Capilar', path: 'images/04_exohair.webp' },
+  { label: 'Dermclar Plasmavit', path: 'images/05_dermclar_plasmavit.webp' },
+  { label: 'Dermclar Face Antiedad', path: 'images/10_dermclar_face.webp' },
+  { label: 'Método 3R Reparador', path: 'images/16_metodo_3r.webp' },
 ];
+
+function isEq(a, b) {
+  return String(a ?? '') === String(b ?? '');
+}
 
 function stockBadgeClass(stock) {
   const n = Number(stock || 0);
@@ -280,9 +285,9 @@ export default class ProductsManager extends Component {
             value={{this.filterCat}}
             {{on "change" this.updateFilterCat}}
           >
-            <option value="">Todas las categorías</option>
+            <option value="" selected={{isEq "" this.filterCat}}>Todas las categorías</option>
             {{#each CATEGORIES as |cat|}}
-              <option value={{cat}}>{{cat}}</option>
+              <option value={{cat}} selected={{isEq cat this.filterCat}}>{{cat}}</option>
             {{/each}}
           </select>
         </div>
@@ -441,8 +446,8 @@ export default class ProductsManager extends Component {
                     value={{this.prodTipoUso}}
                     {{on "change" (fn this.updateField "prodTipoUso")}}
                   >
-                    <option value="casa">Uso en casa</option>
-                    <option value="profesional">Profesional / Cabina</option>
+                    <option value="casa" selected={{isEq "casa" this.prodTipoUso}}>Uso en casa</option>
+                    <option value="profesional" selected={{isEq "profesional" this.prodTipoUso}}>Profesional / Cabina</option>
                   </select>
                 </div>
                 <div class="campo-grupo">

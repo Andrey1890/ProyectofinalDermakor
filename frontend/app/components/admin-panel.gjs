@@ -147,6 +147,7 @@ export default class AdminPanel extends Component {
           String(a.id_producto_db || '')
         )
       );
+      this._checkArchitecture();
     } catch (err) {
       this.setStatus(err?.message || 'Error al cargar catálogo.', false);
     }

@@ -5,7 +5,7 @@ import { on } from '@ember/modifier';
 import { fn } from '@ember/helper';
 
 function isEq(a, b) {
-  return a === b;
+  return String(a ?? '') === String(b ?? '');
 }
 
 function getProp(obj, key) {
@@ -278,7 +278,7 @@ export default class KardexAndTables extends Component {
                 {{on "change" this.onSelectEntity}}
               >
                 {{#each this.entitiesMeta as |ent|}}
-                  <option value={{ent.slug}}>{{ent.titulo}} ({{ent.slug}})</option>
+                  <option value={{ent.slug}} selected={{isEq ent.slug this.selectedEntitySlug}}>{{ent.titulo}} ({{ent.slug}})</option>
                 {{/each}}
               </select>
             </div>
@@ -359,7 +359,7 @@ export default class KardexAndTables extends Component {
               {{on "change" this.onSelectKardexProd}}
             >
               {{#each @products as |p|}}
-                <option value={{p.id_producto_db}}>
+                <option value={{p.id_producto_db}} selected={{isEq p.id_producto_db this.kardexProdId}}>
                   {{p.nombre}} ({{p.id_producto_db}})
                 </option>
               {{/each}}
@@ -394,8 +394,8 @@ export default class KardexAndTables extends Component {
                   value={{this.ajusteTipo}}
                   {{on "change" (fn this.updateField "ajusteTipo")}}
                 >
-                  <option value="INGRESO">INGRESO (+)</option>
-                  <option value="EGRESO">EGRESO (-)</option>
+                  <option value="INGRESO" selected={{isEq "INGRESO" this.ajusteTipo}}>INGRESO (+)</option>
+                  <option value="EGRESO" selected={{isEq "EGRESO" this.ajusteTipo}}>EGRESO (-)</option>
                 </select>
               </div>
               <div class="campo-grupo">
