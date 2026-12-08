@@ -388,6 +388,8 @@ export default class AdminPanel extends Component {
             @mode="tablas"
             @products={{this.adminProducts}}
             @onNotify={{this.setStatus}}
+            @onConfirm={{this.openConfirmModal}}
+            @onSwitchTab={{this.switchTab}}
             @onRefreshCatalog={{this.loadProducts}}
           />
         {{/if}}

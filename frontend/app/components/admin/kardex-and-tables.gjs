@@ -16,6 +16,45 @@ function getProp(obj, key) {
   return String(val);
 }
 
+function getFormVal(valuesObj, key) {
+  if (!valuesObj || !key) return '';
+  const v = valuesObj[key];
+  return v === null || v === undefined ? '' : String(v);
+}
+
+function getFkOpts(fkLookup, slug) {
+  return (fkLookup && fkLookup[slug]) || [];
+}
+
+function formatFkLabel(row, refCol) {
+  const id = String(row?.[refCol] ?? '').trim();
+  const label =
+    row?.ciu_nombre ||
+    row?.pai_nombre ||
+    row?.prv_razon_social ||
+    row?.pro_nombre ||
+    row?.sed_nombre ||
+    row?.cat_nombre ||
+    row?.rol_nombre ||
+    row?.dep_nombre ||
+    (row?.cli_nombres
+      ? `${row.cli_nombres} ${row.cli_apellidos || ''}`.trim()
+      : '') ||
+    (row?.emp_nombres
+      ? `${row.emp_nombres} ${row.emp_apellidos || ''}`.trim()
+      : '') ||
+    row?.com_numero ||
+    row?.ped_numero ||
+    row?.oen_numero ||
+    row?.osa_numero ||
+    row?.aju_numero ||
+    row?.des_codigo ||
+    row?.lot_numero ||
+    row?.usu_email ||
+    '';
+  return label ? `${label} (${id})` : id;
+}
+
 function semaforoClass(semaforo) {
   const s = String(semaforo || '').toUpperCase();
   if (s === 'VENCIDO') return 'vencido';
@@ -30,6 +69,13 @@ const MASTER_DETAIL_MAP = {
   'ordenes-salida': { childSlug: 'orden-salida-detalle', fk: 'id_orden_salida', label: 'Ver Lotes Salida' },
   'ajustes-inventario': { childSlug: 'ajuste-detalle', fk: 'id_ajuste', label: 'Ver Detalle Ajuste' },
   carritos: { childSlug: 'carrito-detalle', fk: 'id_carrito', label: 'Ver Items Carrito' },
+};
+
+const GUIDED_TAB_SHORTCUTS = {
+  proveedores: { tab: 'proveedores', label: 'Ir a 1. Proveedores →' },
+  compras: { tab: 'compras', label: 'Ir a 2. Compras →' },
+  productos: { tab: 'productos', label: 'Ir a 3. Catálogo →' },
+  pedidos: { tab: 'pedidos-admin', label: 'Ir a 4. Pedidos →' },
 };
 
 export default class KardexAndTables extends Component {
@@ -58,6 +104,15 @@ export default class KardexAndTables extends Component {
   @tracked parentFilterVal = '';
   @tracked isLoadingEntity = false;
 
+  // CRUD dinamico en 30 Tablas
+  @tracked recordModalOpen = false;
+  @tracked editingRecordPk = '';
+  @tracked formFields = [];
+  @tracked formValues = {};
+  @tracked fkLookup = {};
+  @tracked isSavingRecord = false;
+  @tracked recordModalError = '';
+
   constructor() {
     super(...arguments);
     if (this.args.mode === 'tablas') {
@@ -65,6 +120,23 @@ export default class KardexAndTables extends Component {
     } else {
       this.loadKardexSection();
     }
+  }
+
+  get selectedEntityMeta() {
+    return (
+      this.entitiesMeta.find((e) => e.slug === this.selectedEntitySlug) || null
+    );
+  }
+
+  get isEntityWritable() {
+    return (
+      this.selectedEntityMeta?.mode === 'crud' &&
+      this.selectedEntitySlug !== 'productos'
+    );
+  }
+
+  get guidedTabShortcut() {
+    return GUIDED_TAB_SHORTCUTS[this.selectedEntitySlug] || null;
   }
 
   get masterDetailCfg() {
@@ -75,7 +147,8 @@ export default class KardexAndTables extends Component {
     let rows = this.entityRows;
     if (this.parentFilterCol && this.parentFilterVal) {
       rows = rows.filter(
-        (r) => String(r[this.parentFilterCol] || '').trim() === this.parentFilterVal
+        (r) =>
+          String(r[this.parentFilterCol] || '').trim() === this.parentFilterVal
       );
     }
     const q = this.entitySearch.trim().toLowerCase();
@@ -91,6 +164,11 @@ export default class KardexAndTables extends Component {
 
   updateField = (field, event) => {
     this[field] = event.target.value;
+  };
+
+  updateFormField = (fieldName, event) => {
+    this.formValues[fieldName] = event.target.value;
+    this.recordModalError = '';
   };
 
   loadKardexSection = async () => {
@@ -247,25 +325,255 @@ export default class KardexAndTables extends Component {
     }
   };
 
+  _buildPkString(row) {
+    const pks = this.selectedEntityMeta?.pk || [];
+    return pks.map((k) => String(row?.[k] ?? '').trim()).join(':');
+  }
+
+  async _loadFkLookups(fields) {
+    const fkConfigs = [];
+    const seen = new Set();
+    for (const f of fields) {
+      if (f.fk?.slug && !seen.has(f.fk.slug)) {
+        seen.add(f.fk.slug);
+        fkConfigs.push(f.fk);
+      }
+    }
+    if (fkConfigs.length === 0) {
+      this.fkLookup = {};
+      return;
+    }
+
+    const entries = await Promise.all(
+      fkConfigs.map(async (fk) => {
+        try {
+          const res =
+            fk.slug === 'productos'
+              ? await this.catalog.loadProducts()
+              : await this.api.request(`/api/v1/${encodeURIComponent(fk.slug)}?raw=true`);
+          const list = Array.isArray(res) ? res : res?.data || [];
+          const refCol = fk.slug === 'productos' ? 'id_producto_db' : fk.ref;
+          const opts = list
+            .map((item) => ({
+              value: String(item?.[refCol] ?? '').trim(),
+              label: formatFkLabel(item, refCol),
+            }))
+            .filter((o) => o.value);
+          return [fk.slug, opts];
+        } catch {
+          return [fk.slug, []];
+        }
+      })
+    );
+    this.fkLookup = Object.fromEntries(entries);
+  }
+
+  _buildFormSchema({ isEdit, row = null }) {
+    const meta = this.selectedEntityMeta;
+    if (!meta) return [];
+    const pkSet = new Set(meta.pk || []);
+    const autoSinglePk = Boolean(meta.prefix && pkSet.size === 1);
+
+    const descriptors = [];
+    for (const f of meta.fields || []) {
+      if (!isEdit && autoSinglePk && pkSet.has(f.name)) continue;
+      if (f.hasDefault && f.kind === 'datetime') continue;
+
+      const isPassword = f.name === 'usu_clave_hash';
+      const isDate = f.kind === 'date';
+      const isNum = f.kind === 'int' || f.kind === 'decimal';
+      descriptors.push({
+        name: f.name,
+        label: isPassword
+          ? isEdit
+            ? 'Nueva contraseña (opcional al editar)'
+            : 'Contraseña *'
+          : f.name,
+        readOnly: isEdit && pkSet.has(f.name),
+        required: !f.optional && !(isEdit && isPassword) && !(isEdit && pkSet.has(f.name)),
+        isFk: Boolean(f.fk?.slug),
+        fkSlug: f.fk?.slug || '',
+        inputType: isPassword
+          ? 'password'
+          : isDate
+            ? 'date'
+            : isNum
+              ? 'number'
+              : 'text',
+        step: f.kind === 'decimal' ? '0.01' : f.kind === 'int' ? '1' : null,
+      });
+    }
+
+    const initialValues = {};
+    for (const d of descriptors) {
+      if (isEdit && row) {
+        let raw = row[d.name];
+        if (d.name === 'usu_clave_hash') raw = '';
+        if (d.inputType === 'date' && raw) raw = String(raw).slice(0, 10);
+        initialValues[d.name] = raw === null || raw === undefined ? '' : String(raw);
+      } else if (
+        this.parentFilterCol &&
+        this.parentFilterVal &&
+        d.name === this.parentFilterCol
+      ) {
+        initialValues[d.name] = this.parentFilterVal;
+      } else if (d.isFk) {
+        const opts = this.fkLookup[d.fkSlug] || [];
+        initialValues[d.name] = opts[0]?.value || '';
+      } else {
+        initialValues[d.name] = '';
+      }
+    }
+    this.formValues = initialValues;
+    return descriptors;
+  }
+
+  openCreateRecord = async () => {
+    if (!this.isEntityWritable) return;
+    this.recordModalError = '';
+    this.editingRecordPk = '';
+    await this._loadFkLookups(this.selectedEntityMeta?.fields || []);
+    this.formFields = this._buildFormSchema({ isEdit: false });
+    this.recordModalOpen = true;
+  };
+
+  openEditRecord = async (row) => {
+    if (!this.isEntityWritable) return;
+    this.recordModalError = '';
+    this.editingRecordPk = this._buildPkString(row);
+    await this._loadFkLookups(this.selectedEntityMeta?.fields || []);
+    this.formFields = this._buildFormSchema({ isEdit: true, row });
+    this.recordModalOpen = true;
+  };
+
+  closeRecordModal = () => {
+    if (this.isSavingRecord) return;
+    this.recordModalOpen = false;
+    this.recordModalError = '';
+  };
+
+  saveEntityRecord = async (event) => {
+    event.preventDefault();
+    if (!this.selectedEntityMeta || this.isSavingRecord) return;
+    this.recordModalError = '';
+
+    const pkSet = new Set(this.selectedEntityMeta.pk || []);
+    const payload = {};
+    for (const d of this.formFields) {
+      if (this.editingRecordPk && pkSet.has(d.name)) continue;
+      const val = String(this.formValues[d.name] ?? '').trim();
+      if (d.name === 'usu_clave_hash' && !val && this.editingRecordPk) {
+        continue;
+      }
+      if (val !== '' || !d.required) {
+        if (val !== '') payload[d.name] = val;
+      }
+    }
+
+    this.isSavingRecord = true;
+    try {
+      const slug = this.selectedEntitySlug;
+      if (this.editingRecordPk) {
+        await this.api.request(
+          `/api/v1/${encodeURIComponent(slug)}/${encodeURIComponent(this.editingRecordPk)}`,
+          { method: 'PUT', body: payload }
+        );
+        this.args.onNotify?.(
+          `Registro ${this.editingRecordPk} en ${this.selectedEntityMeta.table} actualizado correctamente.`,
+          true
+        );
+      } else {
+        await this.api.request(`/api/v1/${encodeURIComponent(slug)}`, {
+          method: 'POST',
+          body: payload,
+        });
+        this.args.onNotify?.(
+          `Nuevo registro creado en ${this.selectedEntityMeta.table}.`,
+          true
+        );
+      }
+      this.recordModalOpen = false;
+      await this.loadEntityRows(slug);
+    } catch (err) {
+      this.recordModalError =
+        err?.message || 'Error al guardar registro en Supabase.';
+    } finally {
+      this.isSavingRecord = false;
+    }
+  };
+
+  requestDeleteRecord = (row) => {
+    const pk = this._buildPkString(row);
+    const tableName = this.selectedEntityMeta?.table || this.selectedEntitySlug;
+    this.args.onConfirm?.({
+      title: `Eliminar registro en ${tableName}`,
+      message: `¿Confirmas eliminar el registro "${pk}" de ${tableName}? Si existen relaciones dependientes en Supabase, se protegerá la integridad referencial.`,
+      confirmLabel: 'Sí, eliminar',
+      danger: true,
+      onAccept: async () => {
+        try {
+          await this.api.request(
+            `/api/v1/${encodeURIComponent(this.selectedEntitySlug)}/${encodeURIComponent(pk)}`,
+            { method: 'DELETE' }
+          );
+          this.args.onNotify?.(
+            `Registro "${pk}" eliminado de ${tableName}.`,
+            true
+          );
+          await this.loadEntityRows(this.selectedEntitySlug);
+        } catch (err) {
+          this.args.onNotify?.(
+            err?.message ||
+              `No se pudo eliminar "${pk}" (posiblemente tiene registros relacionados).`,
+            false
+          );
+        }
+      },
+    });
+  };
+
   <template>
     {{#if (isEq @mode "tablas")}}
       <section aria-label="Explorador relacional de 30 tablas">
         <div class="caja-formulario u-s-7002f9">
           <div class="admin-toolbar u-mb-12">
             <div>
-              <h2 class="titulo-seccion-form u-m-0">Explorador Relacional (30 Tablas Prisma + Supabase)</h2>
+              <h2 class="titulo-seccion-form u-m-0">Explorador Relacional y CRUD (30 Tablas Prisma + Supabase)</h2>
               <p class="u-s-483e42 u-m-0">
-                Navegación Cabecera → Detalle: las tablas maestras (Compras, Pedidos, Entradas, Salidas, Ajustes) permiten abrir sus líneas hijas filtradas.
+                Crea, edita o elimina registros en cualquier tabla CRUD de Supabase, o salta directamente de Cabecera → Detalle.
               </p>
             </div>
-            <button
-              type="button"
-              class="boton-secundario"
-              disabled={{this.isLoadingEntity}}
-              {{on "click" this.loadEntitiesTab}}
-            >
-              {{if this.isLoadingEntity "Cargando..." "↻ Recargar tabla"}}
-            </button>
+            <div class="admin-toolbar-actions">
+              {{#if this.guidedTabShortcut}}
+                {{#if @onSwitchTab}}
+                  <button
+                    type="button"
+                    class="boton-secundario"
+                    {{on "click" (fn @onSwitchTab this.guidedTabShortcut.tab)}}
+                  >
+                    {{this.guidedTabShortcut.label}}
+                  </button>
+                {{/if}}
+              {{/if}}
+              <button
+                type="button"
+                class="boton-secundario"
+                disabled={{this.isLoadingEntity}}
+                {{on "click" this.loadEntitiesTab}}
+              >
+                {{if this.isLoadingEntity "Cargando..." "↻ Recargar tabla"}}
+              </button>
+              {{#if this.isEntityWritable}}
+                <button
+                  type="button"
+                  id="btn-nuevo-registro-tabla"
+                  class="boton-primario"
+                  {{on "click" this.openCreateRecord}}
+                >
+                  + Nuevo Registro
+                </button>
+              {{/if}}
+            </div>
           </div>
 
           <div class="fila-formulario">
@@ -278,7 +586,9 @@ export default class KardexAndTables extends Component {
                 {{on "change" this.onSelectEntity}}
               >
                 {{#each this.entitiesMeta as |ent|}}
-                  <option value={{ent.slug}} selected={{isEq ent.slug this.selectedEntitySlug}}>{{ent.titulo}} ({{ent.slug}})</option>
+                  <option value={{ent.slug}} selected={{isEq ent.slug this.selectedEntitySlug}}>
+                    {{if ent.table ent.table ent.slug}} ({{ent.slug}})
+                  </option>
                 {{/each}}
               </select>
             </div>
@@ -321,6 +631,9 @@ export default class KardexAndTables extends Component {
                 {{#each this.entityCols as |col|}}
                   <th>{{col}}</th>
                 {{/each}}
+                {{#if this.isEntityWritable}}
+                  <th>Acciones</th>
+                {{/if}}
               </tr>
             </thead>
             <tbody>
@@ -340,11 +653,124 @@ export default class KardexAndTables extends Component {
                   {{#each this.entityCols as |col|}}
                     <td>{{getProp row col}}</td>
                   {{/each}}
+                  {{#if this.isEntityWritable}}
+                    <td>
+                      <div class="u-flex-gap-6">
+                        <button
+                          type="button"
+                          class="btn-accion-sm"
+                          {{on "click" (fn this.openEditRecord row)}}
+                        >
+                          ✏️ Editar
+                        </button>
+                        <button
+                          type="button"
+                          class="btn-accion-sm peligro"
+                          {{on "click" (fn this.requestDeleteRecord row)}}
+                        >
+                          Eliminar
+                        </button>
+                      </div>
+                    </td>
+                  {{/if}}
                 </tr>
               {{/each}}
             </tbody>
           </table>
         </div>
+
+        {{#if this.recordModalOpen}}
+          <div class="admin-modal-backdrop" role="presentation">
+            <div
+              class="admin-modal-dialog"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="titulo-modal-registro-tabla"
+            >
+              <div class="admin-modal-header">
+                <h3 id="titulo-modal-registro-tabla" class="u-m-0">
+                  {{#if this.editingRecordPk}}
+                    Editar {{this.selectedEntityMeta.table}} · {{this.editingRecordPk}}
+                  {{else}}
+                    Nuevo Registro en {{this.selectedEntityMeta.table}}
+                  {{/if}}
+                </h3>
+                <button
+                  type="button"
+                  class="btn-accion-sm"
+                  aria-label="Cerrar modal"
+                  {{on "click" this.closeRecordModal}}
+                >
+                  ✕
+                </button>
+              </div>
+
+              {{#if this.recordModalError}}
+                <div class="admin-alert-err u-mb-12" role="alert">
+                  {{this.recordModalError}}
+                </div>
+              {{/if}}
+
+              <form {{on "submit" this.saveEntityRecord}}>
+                {{#each this.formFields key="name" as |field|}}
+                  <div class="campo-grupo">
+                    <label class="campo-etiqueta" for="dyn-{{field.name}}">
+                      {{field.label}}{{if field.required " *"}}
+                    </label>
+                    {{#if field.isFk}}
+                      <select
+                        id="dyn-{{field.name}}"
+                        class="campo-control"
+                        value={{getFormVal this.formValues field.name}}
+                        disabled={{field.readOnly}}
+                        required={{field.required}}
+                        {{on "change" (fn this.updateFormField field.name)}}
+                      >
+                        {{#each (getFkOpts this.fkLookup field.fkSlug) as |opt|}}
+                          <option
+                            value={{opt.value}}
+                            selected={{isEq opt.value (getFormVal this.formValues field.name)}}
+                          >
+                            {{opt.label}}
+                          </option>
+                        {{/each}}
+                      </select>
+                    {{else}}
+                      <input
+                        id="dyn-{{field.name}}"
+                        type={{field.inputType}}
+                        step={{field.step}}
+                        class="campo-control"
+                        value={{getFormVal this.formValues field.name}}
+                        readonly={{field.readOnly}}
+                        required={{field.required}}
+                        {{on "input" (fn this.updateFormField field.name)}}
+                      />
+                    {{/if}}
+                  </div>
+                {{/each}}
+
+                <div class="admin-modal-footer">
+                  <button
+                    type="button"
+                    class="boton-secundario"
+                    disabled={{this.isSavingRecord}}
+                    {{on "click" this.closeRecordModal}}
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    class="boton-primario"
+                    disabled={{this.isSavingRecord}}
+                  >
+                    {{if this.isSavingRecord "Guardando..." (if this.editingRecordPk "Guardar Cambios" "Crear Registro")}}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        {{/if}}
       </section>
     {{else}}
       <section aria-label="Kárdex y Lotes FEFO">
